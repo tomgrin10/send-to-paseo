@@ -88,11 +88,18 @@ function loadClientModule(): ClientModule {
     // Resolved beside Paseo's own client, so the plugin still adds no dependency
     // (daemon-connection-reaches-every-listener): Node's built-in WebSocket, the
     // client's default, cannot open a UNIX socket or a pipe.
-    try {
-      const ws = createRequire(load.resolve(internal))("ws") as { WebSocket?: new (...args: any[]) => unknown };
-      wsModule = ws.WebSocket ?? (ws as unknown as new (...args: any[]) => unknown);
-    } catch {
-      wsModule = null;
+    // Paseo's plugin runner (process.argv[1]) is the reliable base: inside the plugin
+    // process the compiled module's own `require.resolve` does not find the host's
+    // client (2026-12-02 harness: the socket still failed with "expected a ws: or wss: url").
+    wsModule = null;
+    for (const base of [() => createRequire(process.argv[1] ?? join(process.cwd(), "noop.cjs")).resolve(internal), () => load.resolve(internal)]) {
+      try {
+        const ws = createRequire(base())("ws") as { WebSocket?: new (...args: any[]) => unknown };
+        wsModule = ws.WebSocket ?? (ws as unknown as new (...args: any[]) => unknown);
+        break;
+      } catch {
+        // Try the next base; none means the client keeps its default WebSocket.
+      }
     }
   } catch (error) {
     throw new BridgeError(
@@ -186,7 +193,8 @@ async function openDaemon(): Promise<DaemonClient> {
     return client;
   } catch (error) {
     await client.close().catch(() => undefined);
-    const detail = describeConnectFailure(endpoint, error);
+    let detail = describeConnectFailure(endpoint, error);
+    if (endpoint.socketPath && !wsModule) detail += " (the ws package was not found beside Paseo's client, and Node's own WebSocket cannot open a socket)";
     // A daemon that wants a password is REACHABLE and refusing, which is a
     // different fix from "start Paseo". The hint has to say which.
     if (/password/i.test(detail)) {

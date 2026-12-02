@@ -4,8 +4,8 @@
 // For each listen form it starts an isolated daemon (its own PASEO_HOME and HOME in a temp dir, no
 // PASEO_DAEMON_URL, relay off), installs this checkout's plugin with the bridge on a free port, and
 // asks the bridge an authenticated /v1/ping, which opens the plugin's held daemon connection and
-// reads its status endpoint. A form passes when the ping reports the daemon reachable and the
-// connection listed modes, and the plugin log names no failed connection.
+// reads its status endpoint. A form passes when the ping reports the daemon reachable, the daemon
+// logged the plugin's client, and the plugin log names no failed connection.
 //
 //   node scripts/check-daemon-listen.mjs                # every form
 //   node scripts/check-daemon-listen.mjs socket ipv6    # just these
@@ -82,14 +82,21 @@ async function check(form, root) {
     if (ping === null) throw new Error("bridge never answered /v1/ping");
     const logs = (await cli("plugin", "logs", "send-to-paseo").catch((e) => ({ stdout: e.stdout ?? "" }))).stdout;
     const failures = logs.split("\n").filter((l) => /could not list providers|can't connect to Paseo|not reachable|Invalid URL|expected a ws/i.test(l));
+    // The plugin's own connection, seen from the daemon: its hello names clientId "send-to-paseo".
+    const daemonLog = await readFile(join(root, "daemon.log"), "utf8").catch(() => "");
     const result = {
       form, listen: listen.replace(root, "<tmp>"),
       reachable: ping.daemon?.reachable === true,
+      providers: ping.providers?.length ?? 0,
       modes: ping.modes?.length ?? 0,
+      // The daemon's websocket-server logs each session with its clientId; the plugin's own client is "send-to-paseo".
+      daemonSawPlugin: daemonLog.split("\n").filter((l) => l.includes('"module":"websocket-server"') && l.includes('"clientId":"send-to-paseo"')).length,
       failureLines: failures.length,
       firstFailure: failures[0]?.replace(new RegExp(root.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "g"), "<tmp>").slice(0, 300),
     };
-    result.pass = result.reachable && result.modes > 0 && result.failureLines === 0;
+    // An isolated daemon has no agent providers installed, so an empty provider/mode list is normal;
+    // the connection is proved by the daemon seeing the plugin's client and no failure in the plugin log.
+    result.pass = result.reachable && result.daemonSawPlugin > 0 && result.failureLines === 0;
     return result;
   } finally {
     daemon.kill("SIGTERM");
