@@ -8,6 +8,7 @@ import { resolveDaemonPassword } from "./daemon-password";
 import { settings } from "./settings";
 import { invokeFollowUp } from "./follow-up-id";
 import { sharedDaemon } from "./shared-daemon";
+import { daemonHttpGet, describeConnectFailure, resolveEndpoint, webSocketFactory, type DaemonEndpoint } from "./daemon-endpoint";
 
 /**
  * The plugin's one held daemon connection (one-held-daemon-connection, AGENTS.md).
@@ -33,14 +34,6 @@ const STATUS_TIMEOUT_MS = 2_000;
 const FOLLOW_UP_TIMEOUT_MS = 2_000;
 const STATUS_TTL_MS = 15_000;
 
-function timeoutSignal(ms: number): AbortSignal {
-  return (
-    AbortSignal as typeof AbortSignal & {
-      timeout(milliseconds: number): AbortSignal;
-    }
-  ).timeout(ms);
-}
-
 type PaseoApi = PluginHandlerContext["paseo"];
 
 /** The subset of Paseo's DaemonClient this plugin uses. */
@@ -62,10 +55,13 @@ interface ClientModule {
     connectTimeoutMs: number;
     suppressSendErrors: boolean;
     password?: string;
+    webSocketFactory?: ReturnType<typeof webSocketFactory>;
   }) => DaemonClient;
 }
 
 let clientModule: ClientModule | null = null;
+/** The `ws` package Paseo's client ships with, or null when this host has none (the client then keeps its default). */
+let wsModule: (new (...args: any[]) => unknown) | null | undefined;
 
 /**
  * Borrows Paseo's own SDK and daemon client from the host at runtime.
@@ -89,6 +85,15 @@ function loadClientModule(): ClientModule {
     const { createPaseoApi } = load(sdk) as Pick<ClientModule, "createPaseoApi">;
     const { DaemonClient } = load(internal) as Pick<ClientModule, "DaemonClient">;
     clientModule = { createPaseoApi, DaemonClient };
+    // Resolved beside Paseo's own client, so the plugin still adds no dependency
+    // (daemon-connection-reaches-every-listener): Node's built-in WebSocket, the
+    // client's default, cannot open a UNIX socket or a pipe.
+    try {
+      const ws = createRequire(load.resolve(internal))("ws") as { WebSocket?: new (...args: any[]) => unknown };
+      wsModule = ws.WebSocket ?? (ws as unknown as new (...args: any[]) => unknown);
+    } catch {
+      wsModule = null;
+    }
   } catch (error) {
     throw new BridgeError(
       "daemon_unreachable",
@@ -100,29 +105,27 @@ function loadClientModule(): ClientModule {
   return clientModule;
 }
 
-let cachedListen: string | null = null;
+let cachedEndpoint: DaemonEndpoint | null = null;
 
-/** `host:port` the daemon listens on, from config or the documented default. */
-async function resolveListen(): Promise<string> {
-  if (cachedListen !== null) return cachedListen;
+/**
+ * Where the daemon is, from `PASEO_DAEMON_URL` or `daemon.listen` in config (Paseo's default when
+ * neither says). One value for the WebSocket and the HTTP status read
+ * (daemon-connection-reaches-every-listener, AGENTS.md).
+ */
+async function resolveDaemonEndpoint(): Promise<DaemonEndpoint> {
+  if (cachedEndpoint !== null) return cachedEndpoint;
   const home = process.env.PASEO_HOME ?? join(homedir(), ".paseo");
   let listen: string | undefined;
   try {
     const raw = JSON.parse(await readFile(join(home, "config.json"), "utf8")) as {
-      daemon?: { listen?: string };
+      daemon?: { listen?: unknown };
     };
-    listen = raw.daemon?.listen;
+    if (typeof raw.daemon?.listen === "string") listen = raw.daemon.listen;
   } catch {
     // Fall through to the documented default.
   }
-  cachedListen = listen ?? "127.0.0.1:6767";
-  return cachedListen;
-}
-
-async function resolveUrl(): Promise<string> {
-  const fromEnv = process.env.PASEO_DAEMON_URL;
-  if (fromEnv !== undefined && fromEnv !== "") return fromEnv;
-  return `ws://${await resolveListen()}/ws`;
+  cachedEndpoint = resolveEndpoint(listen, process.env, homedir());
+  return cachedEndpoint;
 }
 
 /**
@@ -165,8 +168,9 @@ async function resolvePassword(): Promise<string | undefined> {
 async function openDaemon(): Promise<DaemonClient> {
   const { DaemonClient } = loadClientModule();
   const password = await resolvePassword();
+  const endpoint = await resolveDaemonEndpoint();
   const client = new DaemonClient({
-    url: await resolveUrl(),
+    url: endpoint.url,
     clientId: "send-to-paseo",
     clientType: "cli",
     reconnect: { enabled: false },
@@ -175,13 +179,14 @@ async function openDaemon(): Promise<DaemonClient> {
     // Omitted rather than passed as "" when there is none, so a daemon without
     // auth is unaffected.
     ...(password === undefined ? {} : { password }),
+    ...(wsModule ? { webSocketFactory: webSocketFactory(wsModule, endpoint) } : {}),
   });
   try {
     await client.connect();
     return client;
   } catch (error) {
     await client.close().catch(() => undefined);
-    const detail = error instanceof Error ? error.message : String(error);
+    const detail = describeConnectFailure(endpoint, error);
     // A daemon that wants a password is REACHABLE and refusing, which is a
     // different fix from "start Paseo". The hint has to say which.
     if (/password/i.test(detail)) {
@@ -199,7 +204,16 @@ async function openDaemon(): Promise<DaemonClient> {
   }
 }
 
-const shared = sharedDaemon(openDaemon, { keepWarm: true });
+/**
+ * A failed open as one log line, the real cause included (the hint carries the
+ * client's own reason). sharedDaemon logs it once per cause.
+ */
+function connectFailureLine(error: unknown): string {
+  if (error instanceof BridgeError) return `[send-to-paseo] ${error.message}${error.hint ? ` ${error.hint}` : ""}`;
+  return `[send-to-paseo] ${error instanceof Error ? error.message : String(error)}`;
+}
+
+const shared = sharedDaemon(openDaemon, { keepWarm: true, describeFailure: connectFailureLine });
 
 /** Opens the held connection in the background. The plugin calls it at start so no popover pays for the connect. */
 export function warmDaemon(): void {
@@ -320,14 +334,12 @@ export async function readDaemonStatus(): Promise<DaemonStatus> {
   if (statusCache !== null && Date.now() - statusCache.at < STATUS_TTL_MS) {
     return statusCache.status;
   }
-  const base = `http://${await resolveListen()}`;
+  const endpoint = await resolveDaemonEndpoint();
   let status: DaemonStatus = { reachable: false, version: null, serverId: null };
   try {
-    const response = await fetch(`${base}/api/status`, {
-      signal: timeoutSignal(STATUS_TIMEOUT_MS),
-    });
-    if (response.ok) {
-      const body = (await response.json()) as { version?: unknown; serverId?: unknown };
+    const response = await daemonHttpGet(endpoint, "/api/status", STATUS_TIMEOUT_MS);
+    if (response.status >= 200 && response.status < 300) {
+      const body = JSON.parse(response.body) as { version?: unknown; serverId?: unknown };
       status = {
         reachable: true,
         version: typeof body.version === "string" ? body.version : null,
@@ -336,11 +348,9 @@ export async function readDaemonStatus(): Promise<DaemonStatus> {
     } else if (response.status === 401 || response.status === 403) {
       // It answered. It just would not tell us. Liveness comes from the
       // unauthenticated endpoint, and the id from disk.
-      const health = await fetch(`${base}/api/health`, {
-        signal: timeoutSignal(STATUS_TIMEOUT_MS),
-      }).catch(() => null);
+      const health = await daemonHttpGet(endpoint, "/api/health", STATUS_TIMEOUT_MS).catch(() => null);
       status = {
-        reachable: health?.ok === true,
+        reachable: health !== null && health.status >= 200 && health.status < 300,
         version: null,
         serverId: await readServerIdFile(),
       };
@@ -375,5 +385,5 @@ export async function requireServerId(): Promise<string> {
 
 export function clearDaemonCaches(): void {
   statusCache = null;
-  cachedListen = null;
+  cachedEndpoint = null;
 }
