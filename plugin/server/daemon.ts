@@ -8,7 +8,7 @@ import { resolveDaemonPassword } from "./daemon-password";
 import { settings } from "./settings";
 import { invokeFollowUp } from "./follow-up-id";
 import { sharedDaemon } from "./shared-daemon";
-import { daemonHttpGet, describeConnectFailure, resolveEndpoint, webSocketFactory, type DaemonEndpoint } from "./daemon-endpoint";
+import { CLIENT_SPECIFIER, daemonHttpGet, describeConnectFailure, findWebSocket, resolveEndpoint, webSocketFactory, type DaemonEndpoint } from "./daemon-endpoint/index.mjs";
 
 /**
  * The plugin's one held daemon connection (one-held-daemon-connection, AGENTS.md).
@@ -87,20 +87,12 @@ function loadClientModule(): ClientModule {
     clientModule = { createPaseoApi, DaemonClient };
     // Resolved beside Paseo's own client, so the plugin still adds no dependency
     // (daemon-connection-reaches-every-listener): Node's built-in WebSocket, the
-    // client's default, cannot open a UNIX socket or a pipe.
-    // Paseo's plugin runner (process.argv[1]) is the reliable base: inside the plugin
-    // process the compiled module's own `require.resolve` does not find the host's
-    // client (2026-12-02 harness: the socket still failed with "expected a ws: or wss: url").
-    wsModule = null;
-    for (const base of [() => createRequire(process.argv[1] ?? join(process.cwd(), "noop.cjs")).resolve(internal), () => load.resolve(internal)]) {
-      try {
-        const ws = createRequire(base())("ws") as { WebSocket?: new (...args: any[]) => unknown };
-        wsModule = ws.WebSocket ?? (ws as unknown as new (...args: any[]) => unknown);
-        break;
-      } catch {
-        // Try the next base; none means the client keeps its default WebSocket.
-      }
-    }
+    // client's default, cannot open a UNIX socket or a pipe. Paseo's plugin runner
+    // is the reliable base; the module's own require.resolve is the fallback.
+    wsModule = findWebSocket([
+      () => createRequire(process.argv[1] ?? join(process.cwd(), "noop.cjs")).resolve(CLIENT_SPECIFIER),
+      () => load.resolve(internal),
+    ]);
   } catch (error) {
     throw new BridgeError(
       "daemon_unreachable",
