@@ -286,6 +286,17 @@ One failure mode that has already cost time elsewhere in this codebase's lineage
    unknown keys, so every field the extension reads must be listed there. `tone` is: an unknown value is dropped
    with `.catch(undefined)`, never the row. 2026-11-22: Follow-up added `tone` for the page button and the
    bridge would have silently stripped it. `server/follow-up.test.mjs` checks it survives to the resolve answer.
+6. **Invariant: the daemon connection reaches every listener Paseo can have, and a failed open says why once
+   (daemon-connection-reaches-every-listener).** `server/daemon-endpoint.ts` turns `PASEO_DAEMON_URL` or
+   `daemon.listen` into one endpoint for both the WebSocket and the HTTP status read: `host:port`, a bare port, IPv6,
+   a comma list (the first entry is the main listener), a socket path (`/…`, `~/…`, `unix://…`) and a Windows pipe,
+   with Paseo's own `parseListenString` rules. The client opens it with the `ws` package resolved beside Paseo's client
+   (`webSocketFactory`), never Node's built-in WebSocket, which refuses `ws+unix://` and reports an empty error.
+   `sharedDaemon` logs a failed open once per cause (`[send-to-paseo] … can't connect to Paseo at <address>: <reason>`),
+   again only after a connection opened or the cause changed; ping no longer logs the same failure per request.
+   2026-12-02: with `daemon.listen` on a UNIX socket Paseo worked and the plugin never connected, silently: it built
+   `ws:///…/paseo.sock/ws`. `server/daemon-endpoint.test.mjs` runs real servers on each form;
+   `scripts/check-daemon-listen.mjs` runs each form against an isolated real daemon.
 There are no `setInterval`s in the plugin server, and there must not be: the rate-limit window
 is pruned lazily on each request precisely because a live timer in this subprocess is what hangs
 teardown. The one exception is the shared daemon's background reconnect: a one-shot, unref'd
@@ -386,13 +397,18 @@ the mock bridge.
 
 ```sh
 cd plugin
-npm run verify                           # typecheck + 74 server checks + node tests (host-client, settings, main-agent, follow-up, daemon-connection) + 10 agent-tools/chat + 1 native-tools; never touches ~/.config/gh
+npm run verify                           # typecheck + 74 server checks + node tests (host-client, settings, main-agent, follow-up, daemon-connection, daemon-endpoint) + 10 agent-tools/chat + 1 native-tools; never touches ~/.config/gh
 paseo plugin reload send-to-paseo && paseo plugin ls   # needs PASEO_PASSWORD on an authed daemon
 paseo plugin logs send-to-paseo          # expect the three dependency self-check lines, no stack traces
 time paseo plugin reload send-to-paseo   # must finish in seconds, twice — proves no reload hang
 ```
 
 Require `running`, an empty `ERROR` column, and `bridge listening on http://127.0.0.1:7788`.
+
+`node scripts/check-daemon-listen.mjs [form…]` (from the repo root, under the harness's slot on a shared machine)
+installs this checkout's plugin into an isolated daemon per `daemon.listen` form (host-port, bare-port, ipv6,
+listen-list, socket, unix-url) and requires an authenticated `/v1/ping` to reach it with no connection failure in
+the plugin log. `STP_PLUGIN_DIR=<other checkout>/plugin` runs another build (say, main's) for a before/after.
 
 ### 2. Extension
 

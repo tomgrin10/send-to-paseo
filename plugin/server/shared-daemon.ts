@@ -16,6 +16,11 @@
  * keeps serving until its replacement is connected. `run(work, { ifConnected:
  * true })` never waits on a connect: with no connected client it starts one and
  * fails at once with `code: "not_connected"`.
+ *
+ * A failed open logs its real cause once (`describeFailure`, through `log`):
+ * the background reconnect retries on its backoff for as long as the daemon is
+ * unreachable, and every retry with the same cause stays quiet until a
+ * connection opens or the cause changes. Callers see only "unreachable".
  */
 
 export interface Closable {
@@ -51,7 +56,17 @@ export class NotConnectedError extends Error {
 
 export function sharedDaemon<C extends Closable>(
   open: () => Promise<C>,
-  options: { maxMs?: number; now?: () => number; backoffMs?: number; backoffMaxMs?: number; stopping?: () => Error; keepWarm?: boolean } = {},
+  options: {
+    maxMs?: number;
+    now?: () => number;
+    backoffMs?: number;
+    backoffMaxMs?: number;
+    stopping?: () => Error;
+    keepWarm?: boolean;
+    /** One log line for a failed open, with its real cause. No secrets. */
+    describeFailure?: (error: unknown) => string;
+    log?: (line: string) => void;
+  } = {},
 ): SharedDaemon<C> {
   const maxMs = options.maxMs ?? SHARED_CLIENT_MAX_MS;
   const now = options.now ?? Date.now;
@@ -59,6 +74,10 @@ export function sharedDaemon<C extends Closable>(
   const backoffMaxMs = options.backoffMaxMs ?? OPEN_BACKOFF_MAX_MS;
   const stopping = options.stopping ?? (() => new Error("Send to Paseo is stopping."));
   const keepWarm = options.keepWarm === true;
+  const describeFailure = options.describeFailure ?? ((error: unknown) => (error instanceof Error ? error.message : String(error)));
+  const log = options.log ?? ((line: string) => console.error(line));
+  /** The last failure line logged; cleared when a connection opens, so the next outage is logged again. */
+  let logged: string | null = null;
   type Entry = { client: Promise<C>; ready: C | null; opened: number; users: number; retired: boolean; unsubscribe?: () => void };
   let current: Entry | null = null;
   /** The replacement for an aged `current`, opening while `current` keeps serving. */
@@ -103,6 +122,7 @@ export function sharedDaemon<C extends Closable>(
     entry.client = open().then(
       (client) => {
         failures = 0;
+        logged = null;
         if (stopped) {
           void client.close().catch(() => undefined);
           throw stopping();
@@ -123,6 +143,10 @@ export function sharedDaemon<C extends Closable>(
       (error: unknown) => {
         failures++;
         lastError = error;
+        if (!stopped) {
+          const line = describeFailure(error);
+          if (line !== logged) { logged = line; log(line); }
+        }
         retryAt = now() + Math.min(backoffMs * 2 ** (failures - 1), backoffMaxMs);
         all.delete(entry);
         if (current === entry) current = null;

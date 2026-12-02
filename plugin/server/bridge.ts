@@ -335,7 +335,11 @@ async function ping(authenticated: boolean): Promise<PingResponse> {
     } catch (error) {
       // Ping reports status; it does not fail. An unreachable daemon already
       // shows up in `daemon.reachable`.
-      console.error("[send-to-paseo] could not list providers for ping", String(error));
+      // A connection that did not open is logged once, with its cause, by the
+      // shared daemon connection; logging it again here on every ping is noise.
+      if (!(error instanceof BridgeError && error.code === "daemon_unreachable")) {
+        console.error("[send-to-paseo] could not list providers for ping", String(error));
+      }
     }
   }
   return {
