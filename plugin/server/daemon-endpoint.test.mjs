@@ -1,6 +1,7 @@
-// daemon-connection-reaches-every-listener (AGENTS.md): every way Paseo can listen reaches the same
-// connection path, for the WebSocket and the HTTP status read alike, and a failed open logs its real
-// cause once. Before this the plugin built ws://${listen}/ws and opened it with Node's built-in
+// daemon-connection-reaches-every-listener (AGENTS.md): the plugin's wiring of the vendored kit module
+// (server/daemon-endpoint, whose listen forms are tested in paseo-plugin-kit): every way Paseo can listen
+// reaches the same connection path, for the WebSocket and the HTTP status read alike, and a failed open
+// logs its real cause once. Before this the plugin built ws://${listen}/ws and opened it with Node's built-in
 // WebSocket, so a daemon on a UNIX socket (or a listener list) was never reached, silently.
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -11,7 +12,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 const realRequire = createRequire(import.meta.url);
-const { WebSocket, WebSocketServer } = realRequire("ws");
+const { WebSocketServer } = realRequire("ws");
 
 async function load(path, stubs = {}, fakeModules = {}) {
   const b = await build({ entryPoints: [path], bundle: true, write: false, platform: "node", format: "cjs", packages: "external", plugins: [{ name: "fixture", setup(b) { b.onResolve({ filter: /^\./ }, args => Object.hasOwn(stubs, args.path) ? { path: "fixture:" + args.path, external: true } : undefined); } }] });
@@ -22,9 +23,7 @@ async function load(path, stubs = {}, fakeModules = {}) {
   new Function("require", "module", "exports", b.outputFiles[0].text)(req, module, module.exports);
   return module.exports;
 }
-const ep = await load("server/daemon-endpoint.ts");
 
-const ipv6 = await new Promise(r => { const s = createServer(); s.once("error", () => r(false)); s.listen(0, "::1", () => s.close(() => r(true))); });
 
 /** A stand-in daemon: /api/status and /api/health over HTTP, and a WebSocket on /ws, on one listener. */
 async function fakeDaemon(listenArgs) {
@@ -41,68 +40,6 @@ async function fakeDaemon(listenArgs) {
   return { opened, port: typeof address === "object" ? address.port : null, async close() { for (const c of wss.clients) c.terminate(); await new Promise(r => wss.close(() => r())); await new Promise(r => server.close(() => r())); } };
 }
 
-const openWith = (factory, url) => new Promise((resolve, reject) => {
-  const socket = factory(url, { headers: { "x-check": "1" } });
-  socket.once("open", () => { socket.close(); resolve(); });
-  socket.once("error", reject);
-});
-
-test("endpointFromListen: every form Paseo accepts", () => {
-  const home = "/home/user";
-  const cases = [
-    [undefined, "ws://127.0.0.1:6767/ws", null],
-    ["", "ws://127.0.0.1:6767/ws", null],
-    ["127.0.0.1:6767", "ws://127.0.0.1:6767/ws", null],
-    ["6767", "ws://127.0.0.1:6767/ws", null],
-    [":6767", "ws://127.0.0.1:6767/ws", null],
-    ["0.0.0.0:7000", "ws://0.0.0.0:7000/ws", null],
-    ["[::1]:6767", "ws://[::1]:6767/ws", null],
-    ["::1:6767", "ws://[::1]:6767/ws", null],
-    ["127.0.0.1:6767, 100.64.0.1:6767", "ws://127.0.0.1:6767/ws", null],
-    ["/home/user/.paseo/paseo.sock", "ws+unix:///home/user/.paseo/paseo.sock:/ws", "/home/user/.paseo/paseo.sock"],
-    ["~/.paseo/paseo.sock", "ws+unix:///home/user/.paseo/paseo.sock:/ws", "/home/user/.paseo/paseo.sock"],
-    ["unix:///run/paseo.sock", "ws+unix:///run/paseo.sock:/ws", "/run/paseo.sock"],
-    ["\\\\.\\pipe\\paseo", "ws://localhost/ws", "\\\\.\\pipe\\paseo"],
-    ["pipe://\\\\.\\pipe\\paseo", "ws://localhost/ws", "\\\\.\\pipe\\paseo"],
-  ];
-  for (const [listen, url, socketPath] of cases) {
-    const e = ep.endpointFromListen(listen, home);
-    assert.equal(e.url, url, `url for ${listen}`);
-    assert.equal(e.socketPath, socketPath, `socketPath for ${listen}`);
-  }
-  assert.equal(ep.endpointFromUrl("ws+unix:///tmp/p.sock:/ws").socketPath, "/tmp/p.sock");
-  assert.equal(ep.endpointFromUrl("wss://alice:secret@dev-box.example:443/ws?token=x").address, "wss://dev-box.example:443/ws", "no credentials or query in what gets logged");
-  assert.equal(ep.endpointFromUrl("wss://dev-box.example/ws").httpOrigin, "https://dev-box.example");
-  assert.equal(ep.resolveEndpoint("/run/paseo.sock", { PASEO_DAEMON_URL: "ws://127.0.0.1:9/ws" }, home).url, "ws://127.0.0.1:9/ws", "the override wins");
-});
-
-test("every listener form reaches a real WebSocket and HTTP server through one endpoint", async (t) => {
-  const root = await mkdtemp(join(tmpdir(), "stp-ep-"));
-  t.after(() => rm(root, { recursive: true, force: true }));
-  const forms = [
-    ["host:port", ["0", "127.0.0.1"], d => `127.0.0.1:${d.port}`],
-    ["bare port", ["0", "127.0.0.1"], d => `${d.port}`],
-    ["listener list", ["0", "127.0.0.1"], d => `127.0.0.1:${d.port},127.0.0.1:1`],
-    ["socket path", [join(root, "a.sock")], () => join(root, "a.sock")],
-    ["unix://", [join(root, "b.sock")], () => `unix://${join(root, "b.sock")}`],
-    ["~ socket", [join(root, "c.sock")], () => "~/c.sock"],
-    ...(ipv6 ? [["IPv6", ["0", "::1"], d => `[::1]:${d.port}`]] : []),
-  ];
-  for (const [name, listenArgs, listen] of forms) {
-    const daemon = await fakeDaemon(listenArgs.map(a => a === "0" ? 0 : a));
-    try {
-      const endpoint = ep.endpointFromListen(listen(daemon), root);
-      await openWith(ep.webSocketFactory(WebSocket, endpoint), endpoint.url);
-      assert.deepEqual(daemon.opened, ["/ws"], `${name}: the WebSocket reached the daemon`);
-      const status = await ep.daemonHttpGet(endpoint, "/api/status", 2000);
-      assert.equal(status.status, 200, `${name}: /api/status answered`);
-      assert.equal(JSON.parse(status.body).serverId, "srv-example");
-    } finally { await daemon.close(); }
-  }
-  // The client's default, Node's built-in WebSocket, is what used to be tried: it cannot open a socket.
-  const endpoint = ep.endpointFromListen(join(root, "a.sock"), root);
-  assert.throws(() => new globalThis.WebSocket(endpoint.url), /ws\+unix|ws: or wss:|scheme|protocol/i);
-});
 
 test("the plugin's one DaemonClient and its status read reach a daemon on a UNIX socket (no PASEO_DAEMON_URL)", async (t) => {
   const root = await mkdtemp(join(tmpdir(), "stp-ep-"));

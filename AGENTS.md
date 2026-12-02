@@ -287,15 +287,17 @@ One failure mode that has already cost time elsewhere in this codebase's lineage
    with `.catch(undefined)`, never the row. 2026-11-22: Follow-up added `tone` for the page button and the
    bridge would have silently stripped it. `server/follow-up.test.mjs` checks it survives to the resolve answer.
 6. **Invariant: the daemon connection reaches every listener Paseo can have, and a failed open says why once
-   (daemon-connection-reaches-every-listener).** `server/daemon-endpoint.ts` turns `PASEO_DAEMON_URL` or
+   (daemon-connection-reaches-every-listener).** `server/daemon-endpoint/` (vendored from paseo-plugin-kit's
+   `daemon-endpoint`; edit the kit, never the copy) turns `PASEO_DAEMON_URL` or
    `daemon.listen` into one endpoint for both the WebSocket and the HTTP status read: `host:port`, a bare port, IPv6,
    a comma list (the first entry is the main listener), a socket path (`/…`, `~/…`, `unix://…`) and a Windows pipe,
    with Paseo's own `parseListenString` rules. The client opens it with the `ws` package resolved beside Paseo's client
    (`webSocketFactory`), never Node's built-in WebSocket, which refuses `ws+unix://` and reports an empty error.
-   `sharedDaemon` logs a failed open once per cause (`[send-to-paseo] … can't connect to Paseo at <address>: <reason>`),
+   `findWebSocket` resolves `ws` from Paseo's plugin runner (`process.argv[1]`): inside the plugin process the module's
+   own `require.resolve` doesn't find the host's client (2026-12-02 harness). `sharedDaemon` logs a failed open once per cause (`[send-to-paseo] … can't connect to Paseo at <address>: <reason>`),
    again only after a connection opened or the cause changed; ping no longer logs the same failure per request.
    2026-12-02: with `daemon.listen` on a UNIX socket Paseo worked and the plugin never connected, silently: it built
-   `ws:///…/paseo.sock/ws`. `server/daemon-endpoint.test.mjs` runs real servers on each form;
+   `ws:///…/paseo.sock/ws`. the kit's tests run real servers on each form, `server/daemon-endpoint.test.mjs` the plugin's wiring;
    `scripts/check-daemon-listen.mjs` runs each form against an isolated real daemon.
 There are no `setInterval`s in the plugin server, and there must not be: the rate-limit window
 is pruned lazily on each request precisely because a live timer in this subprocess is what hangs
@@ -626,4 +628,6 @@ This repository is public, and so is everything built from it: npm packages, rel
 
 The extension header reads its version from `chrome.runtime.getManifest().version`; the Paseo settings footer reads `PLUGIN_VERSION`. Both are selectable text. Per-host plugin versions stay visible, and differences name the extension version without prescribing an update: beta plugins can intentionally differ from the stable Chrome extension.
 
+- The daemon connection's endpoint is the kit's `daemon-endpoint` module, vendored under `server/daemon-endpoint` (plain
+  JavaScript plus `index.d.mts`; `package.json` `files` ships both).
 - Display settings use the kit subscription feed, with a one-minute read only while unavailable. Release the feed on unload. Vendored settings-feed modules must match the pinned kit; edit the kit first.

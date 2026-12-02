@@ -23,6 +23,8 @@
  * connection opens or the cause changes. Callers see only "unreachable".
  */
 
+import { failureLog } from "./daemon-endpoint/index.mjs";
+
 export interface Closable {
   close(): Promise<void>;
 }
@@ -75,9 +77,7 @@ export function sharedDaemon<C extends Closable>(
   const stopping = options.stopping ?? (() => new Error("Send to Paseo is stopping."));
   const keepWarm = options.keepWarm === true;
   const describeFailure = options.describeFailure ?? ((error: unknown) => (error instanceof Error ? error.message : String(error)));
-  const log = options.log ?? ((line: string) => console.error(line));
-  /** The last failure line logged; cleared when a connection opens, so the next outage is logged again. */
-  let logged: string | null = null;
+  const failureLines = failureLog(options.log ?? ((line: string) => console.error(line)));
   type Entry = { client: Promise<C>; ready: C | null; opened: number; users: number; retired: boolean; unsubscribe?: () => void };
   let current: Entry | null = null;
   /** The replacement for an aged `current`, opening while `current` keeps serving. */
@@ -122,7 +122,7 @@ export function sharedDaemon<C extends Closable>(
     entry.client = open().then(
       (client) => {
         failures = 0;
-        logged = null;
+        failureLines.opened();
         if (stopped) {
           void client.close().catch(() => undefined);
           throw stopping();
@@ -143,10 +143,7 @@ export function sharedDaemon<C extends Closable>(
       (error: unknown) => {
         failures++;
         lastError = error;
-        if (!stopped) {
-          const line = describeFailure(error);
-          if (line !== logged) { logged = line; log(line); }
-        }
+        if (!stopped) failureLines.failed(describeFailure(error));
         retryAt = now() + Math.min(backoffMs * 2 ** (failures - 1), backoffMaxMs);
         all.delete(entry);
         if (current === entry) current = null;
