@@ -1,5 +1,30 @@
 # Verification log — `send-to-paseo` plugin
 
+## 2026-12-02 — daemon on a UNIX socket (and every other listen form)
+
+`node scripts/check-daemon-listen.mjs` on an isolated Paseo 0.18.1 daemon per `daemon.listen` form, no
+`PASEO_DAEMON_URL`. A form passes when an authenticated `/v1/ping` reports the daemon reachable, the daemon logs a
+session from clientId `send-to-paseo`, and the plugin logs no connection failure. Main's plugin
+(`STP_PLUGIN_DIR`) against this branch:
+
+| Form | main | this branch |
+| --- | --- | --- |
+| `127.0.0.1:<port>` | pass | pass |
+| bare port | fail: not reachable, no reason logged | pass |
+| `[::1]:<port>` | pass | pass |
+| `127.0.0.1:<a>,127.0.0.1:<b>` | fail: not reachable, no reason logged | pass |
+| socket path | fail: not reachable, no reason logged | pass (session over `local_ipc`) |
+| `unix://<path>` | fail: not reachable, no reason logged | pass (session over `local_ipc`) |
+
+Recorded as a failure first: the first branch run still failed both socket forms with "can't connect to Paseo at
+<path>: expected a ws: or wss: url". The compiled plugin's own `require.resolve` didn't find Paseo's client inside
+the plugin process, so no `ws` factory was passed. Resolving from Paseo's runner (`process.argv[1]`) fixed it, as it
+did for Follow-up. That run also showed the old pass rule (providers' modes listed) was wrong for an isolated daemon,
+which has no providers; it failed host:port on main too.
+
+`node --test server/daemon-endpoint.test.mjs`: 5/5. Against main's `daemon.ts` and `shared-daemon.ts` the socket
+test and both log-once tests fail (`BridgeError: The Paseo daemon is not reachable from the plugin.`, hint `''`).
+
 ## 2026-11-18 — settings version label
 
 `npm run verify` passed: typecheck, 74 server checks, 33 host/settings/routing/agent tests,
