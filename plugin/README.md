@@ -21,7 +21,8 @@ Paseo through the supported SDK.
 - Screen: **Send to Paseo** in the Paseo sidebar. One line says whether sending works; on
   first run it shows the three pairing steps, after that the recent sends (each opens its
   agent), then the token, agent destination and new-agent defaults. The sidebar row shows an
-  amber dot until Chrome is paired and a red one when the bridge is down or a send failed.
+  amber dot until Chrome is paired and a red one when the bridge is down or a send failed. With
+  Follow-up installed, a failed send shows in its Needs you instead of the red dot.
 - Chat: every send appears in the agent's chat as a card with the PR, the instruction, and why
   it landed in this workspace (on the PR's branch, another branch of the stack, a new worktree);
   "What the agent got" shows the exact message. The `send_to_paseo_bridge_status` agent tool

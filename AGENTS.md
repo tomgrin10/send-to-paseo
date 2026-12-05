@@ -299,12 +299,20 @@ One failure mode that has already cost time elsewhere in this codebase's lineage
    2026-12-02: with `daemon.listen` on a UNIX socket Paseo worked and the plugin never connected, silently: it built
    `ws:///…/paseo.sock/ws`. the kit's tests run real servers on each form, `server/daemon-endpoint.test.mjs` the plugin's wiring;
    `scripts/check-daemon-listen.mjs` runs each form against an isolated real daemon.
+7. **Invariant: Send to Paseo works the same without Follow-up (attention-works-without-follow-up).** A failed last
+   send goes to Follow-up's Needs you through `follow.attention-set` (`plugin/server/attention.ts`, kit `call-plugin`),
+   sent when the history changes and resent every half hour (TTL 1 h) only while it stands; nothing is sent before the
+   first failure. Only an `ok` answer turns the sidebar's red "last send failed" dot off (`dotForLastSend`); absent,
+   too old, slow or unreachable leave it as always. The settings screen's history never changes. Its one resend timer is an unref'd one-shot that `stop()` clears in teardown.
+   `plugin/server/attention.test.mjs`.
+
 There are no `setInterval`s in the plugin server, and there must not be: the rate-limit window
 is pruned lazily on each request precisely because a live timer in this subprocess is what hangs
-teardown. The one exception is the shared daemon's background reconnect: a one-shot, unref'd
-`setTimeout` that `closeDaemon` clears. Every external command goes through `server/deps.ts`, which resolves a real executable
+teardown. The exceptions are the shared daemon's background reconnect (a one-shot, unref'd
+`setTimeout` that `closeDaemon` clears) and the Needs you reporter's resend (one-shot, unref'd, cleared by its `stop()`). Every external command goes through `server/deps.ts`, which resolves a real executable
 and `execFile`s it with an argv array; a lookup that bypasses it also bypasses the well-known-path
 probe and the self-check.
+
 
 ### Extension
 
