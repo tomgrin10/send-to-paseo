@@ -18,7 +18,8 @@ import {
   updateConfig,
 } from "./shared/contracts";
 import { getBridgeStatus, restartBridge, runBridge } from "./server/bridge";
-import { closeDaemon, warmDaemon } from "./server/daemon";
+import { closeDaemon, invokePlugin, warmDaemon } from "./server/daemon";
+import { sendAttention } from "./server/attention";
 import { dependencySnapshot } from "./server/deps";
 import {
   listAgentProfiles,
@@ -26,7 +27,7 @@ import {
   listModes,
   resolveSelectedProfile,
 } from "./server/resolve";
-import { settings } from "./server/settings";
+import { observeRecentSends, settings } from "./server/settings";
 import {
   addMachineFromCode,
   enableMachinePrivateAccess,
@@ -37,6 +38,10 @@ import {
 import { requireServerTarget } from "./server/target";
 
 export default function contribute(server: PluginServerContext) {
+  // A failed send also shows in Follow-up's Needs you when Follow-up is there; only then does the red dot go.
+  const attention = sendAttention(invokePlugin);
+  observeRecentSends((recent) => attention.observe(recent));
+  void settings.read().then((current) => attention.observe(current.recentSends), () => undefined);
   const removeTools = contributeAgentTools(server);
   const stopDisplayFeed = registerSettingsFeed(server, displayFeed, server.registerSettings(displayPreferences));
   server.handle(getStatus, async ({ serverId }, { paseo }) => {
@@ -73,7 +78,8 @@ export default function contribute(server: PluginServerContext) {
       state: status.state,
       paired: status.paired,
       lastSendAt: last?.at ?? null,
-      lastSendFailed: last?.outcome === "failed",
+      // Off while Follow-up shows the failure in Needs you (`dotForLastSend`); without Follow-up, as always.
+      lastSendFailed: attention.dotForLastSend(current.recentSends),
     };
   });
 
@@ -184,6 +190,8 @@ export default function contribute(server: PluginServerContext) {
   warmDaemon();
   // The held daemon connection closes after the bridge has stopped serving requests.
   return async () => {
+    observeRecentSends(null);
+    attention.stop();
     stopDisplayFeed();
     removeTools();
     await stopBridge();

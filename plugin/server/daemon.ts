@@ -267,6 +267,20 @@ export async function callFollowUp(method: "follow.pr-owner" | "follow.pr-worksp
   } finally { if (timer) clearTimeout(timer); }
 }
 
+/**
+ * Any plugin's RPC on the held connection, for the kit's `callPlugin`. Never reaching a connected client is
+ * `follow_up_unreachable`-style "couldn't ask" (`PluginUnreachableError` shape), never the plugin's answer.
+ */
+export async function invokePlugin(plugin: string, method: string, input: unknown): Promise<unknown> {
+  let reached = false;
+  try {
+    return await shared.run(async (client) => { reached = true; return client.invokePluginRpc(plugin, method, input); });
+  } catch (error) {
+    if (!reached) throw Object.assign(new Error(error instanceof Error ? error.message : String(error)), { code: "plugin_unreachable" });
+    throw error;
+  }
+}
+
 /** The low-level client preserves receipts that the high-level SDK currently discards. */
 export type AgentMessageSender = (agentId: string, text: string, options: { activeTurnBehavior: "steer" }) => Promise<unknown>;
 
