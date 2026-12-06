@@ -1,4 +1,4 @@
-// Vendored from paseo-plugin-kit v0.4.0-beta.1 (daemon-endpoint/index.d.mts). Do not edit; change the kit and run `paseo-kit vendor daemon-endpoint <dir>`.
+// Vendored from paseo-plugin-kit v0.4.0 (daemon-endpoint/index.d.mts). Do not edit; change the kit and run `paseo-kit vendor daemon-endpoint <dir>`.
 export interface DaemonEndpoint {
   /** What the WebSocket opens: `ws://host:port/ws`, or `ws+unix://<path>:/ws` for a socket. */
   url: string;

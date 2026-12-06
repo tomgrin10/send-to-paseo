@@ -53,6 +53,9 @@ When [Follow Up](https://github.com/tomgrin10/paseo-follow-up) is installed on a
 machine, the composer selects the agent registered for that PR. You can still choose a new agent.
 Without Follow Up, normal workspace and main-agent matching continue to work.
 
+With Follow Up installed, a send that failed shows in its Needs you instead of the red dot on
+Send to Paseo's sidebar item. Without it, the red dot stays as it is.
+
 To control Graphite’s **Merge when ready** from Follow Up, use Send to Paseo 2.2+ and Follow Up
 0.3.4+, and keep Graphite open and signed in. Follow Up connects automatically through the
 existing Send to Paseo pairing and uses its tracked repositories. There is no second setup.
