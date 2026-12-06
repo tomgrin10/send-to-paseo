@@ -180,6 +180,10 @@ async function load(): Promise<Settings> {
   return parsed;
 }
 
+/** Hears each saved history (`server/attention.ts`); a listener never fails a save. */
+let onRecent: ((recent: readonly RecentSend[]) => void) | null = null;
+export function observeRecentSends(listener: ((recent: readonly RecentSend[]) => void) | null): void { onRecent = listener; }
+
 async function persist(settings: Settings): Promise<void> {
   const dir = dataDir();
   await mkdir(dir, { recursive: true, mode: 0o700 });
@@ -190,6 +194,7 @@ async function persist(settings: Settings): Promise<void> {
   await chmod(temp, 0o600);
   await rename(temp, target);
   cached = settings;
+  try { onRecent?.(settings.recentSends); } catch { /* never fails a save */ }
 }
 
 export const settings = {
