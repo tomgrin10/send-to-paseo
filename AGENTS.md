@@ -543,10 +543,17 @@ Every GitHub release, betas included, shows real notes in one shape across Tom's
 
 ## Create a release
 
-**A release needs Tom's manual permission, every time.** No agent releases on its own. Features and fixes ship to a
-beta by default (`vX.Y.Z-beta.N`, npm `beta` dist-tag; see Betas below). A stable version (npm `latest` and the Chrome
-Web Store) or a hotfix needs Tom's explicit OK for that exact version before it's tagged (a hotfix skips the beta,
-not the permission). Quote his OK in the release commit body.
+**Release permission** (Tom, 2026-12-08: "Please don't release minor version before me approving the release notes
+in an rc" / "patch versions are fine, I trust you"). No agent releases outside these rules. Features and fixes ship to
+a beta by default (`vX.Y.Z-beta.N`, npm `beta` dist-tag; see Betas below); betas need no ask.
+
+- **A minor or major stable** (`X.Y.0`: npm `latest` and the Chrome Web Store) ships only after an rc
+  (`vX.Y.0-rc.N`) carried its final curated notes, was installed, and Tom approved those notes. Cut the rc, install
+  it, tell him, and wait. His OK naming the version is not enough on its own. Quote his approval of the notes in the
+  release commit body.
+- **A patch** (fixes only) needs no per-version ask: beta first, then tell Tom it shipped. A hotfix is a patch too and
+  needs no ask either (Tom, 2026-12-05: "If it's not that hard I give you perms to release a patch by yourself"); it
+  may skip its own beta when the fixed code already ran live in a beta. Tell Tom after it ships.
 
 Exercised through `v1.4.2`; npm and GitHub releases are published. Chrome publication follows
 Google approval; verify its version and rollout through the store status workflow. `origin` is
