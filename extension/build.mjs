@@ -331,6 +331,11 @@ function writeStatic() {
     join(outdir, "options.html"),
     readFileSync(join(here, "public/options.html"), "utf8"),
   );
+  // The content script draws Lucide paths (src/content/ui/dom.ts), so the shipping ZIP carries Lucide's ISC notice.
+  writeFileSync(
+    join(outdir, "LICENSE.lucide"),
+    readFileSync(join(here, "public/LICENSE.lucide"), "utf8"),
+  );
   writeIcons();
 }
 
