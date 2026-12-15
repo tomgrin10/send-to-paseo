@@ -1,7 +1,7 @@
 {
   "name": "send-to-paseo",
   "type": "module",
-  "version": "2.7.1",
+  "version": "2.7.2-beta.0",
   "license": "MIT",
   "description": "Start a Paseo agent on the GitHub or Graphite pull request you're looking at.",
   "repository": {
