@@ -23,7 +23,7 @@ jobs:
   publish:
     name: Verify release and publish plugin
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 35
     outputs:
       prerelease: ${{ steps.channel.outputs.prerelease }}
     steps:
@@ -144,8 +144,10 @@ jobs:
               console.error("::error::npm publication failed. Check this package's GitHub trusted publisher repository, workflow filename, permissions, and environment in npm Settings.");
               process.exit(result.status || 1);
             }
+            // Up to 15 minutes: npm can take more than 5 to serve a fresh version (defer 4.3.2 outlasted 5 minutes
+            // and needed a manual retry before its GitHub release was created).
             let verified = false;
-            for (let attempt = 0; attempt < 60; attempt++) {
+            for (let attempt = 0; attempt < 180; attempt++) {
               const remote = run(["view", spec, "dist.integrity", "--json", "--prefer-online", "--registry", "https://registry.npmjs.org"]);
               if (remote.status === 0 && JSON.parse(remote.stdout) === integrity) { verified = true; break; }
               await new Promise(resolve => setTimeout(resolve, 5000));
