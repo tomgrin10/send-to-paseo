@@ -3,7 +3,7 @@
   "type": "module",
   "version": "2.7.0",
   "license": "MIT",
-  "description": "Local HTTP bridge that dispatches PR work to the right Paseo workspace and agent.",
+  "description": "Start a Paseo agent on the GitHub or Graphite pull request you're looking at.",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/tomgrin10/send-to-paseo.git",
