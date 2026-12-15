@@ -16,7 +16,7 @@ if os.environ.get("RELEASE_TAG") != "v" + manifest["version"]:
 # The build has a deliberately small output surface. Fail closed on extra files.
 expected = {
     "manifest.json", "background.js", "content.js", "mainworld.js",
-    "options.html", "options.js",
+    "options.html", "options.js", "LICENSE.lucide",
     *(f"icons/icon-{size}.png" for size in [16, 32, 48, 128]),
 }
 files = sorted(p for p in dist.rglob("*") if p.is_file())
