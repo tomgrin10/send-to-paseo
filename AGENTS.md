@@ -639,6 +639,15 @@ This repository is public, and so is everything built from it: npm packages, rel
 - **Commit only source.** Never commit symlinks, `node_modules`, or anything that points into the local machine. Before every commit, read `git diff --cached` for absolute paths and real names.
 - **Found one already in the repo?** Fix it in a commit whose message doesn't quote the value (for example "replace a real name with a fictional one"), and tell the developer so they can decide whether history and npm need cleaning too.
 
+## Screenshots
+
+Screenshots live in one place, so nobody has to hunt for them and nothing stray ships in the package.
+
+- **README and listing images** (cover, plugin page media, release-note images): `docs/media/`, shipped in the package.
+- **Every other screenshot** (PR evidence, before/after pairs, review renders): `docs/screenshots/<topic>/`, not in
+  package.json `files`. Never `docs/pr/`, `docs/evidence/`, `.github/pr-media/` or a new folder per feature.
+- Both use synthetic data only (see above).
+
 ## Settings version labels
 
 The extension header reads its version from `chrome.runtime.getManifest().version`; the Paseo settings footer reads `PLUGIN_VERSION`. Both are selectable text. Per-host plugin versions stay visible, and differences name the extension version without prescribing an update: beta plugins can intentionally differ from the stable Chrome extension.

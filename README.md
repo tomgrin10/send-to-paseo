@@ -95,6 +95,15 @@ for requirements and manual setup.
 More help: [plugin troubleshooting](plugin/README.md#troubleshooting) and
 [extension troubleshooting](extension/README.md#troubleshooting).
 
+## For agents
+
+- `send_to_paseo_bridge_status` reports the bridge's state, port, pairing status, send mode, default provider and the
+  health of the executables it needs (`git`, `gh`). Pairing tokens, connection codes, daemon credentials and recent
+  prompt text are never included. It doesn't start agents, send work or change pairing.
+
+The tool reaches interactive Claude and Codex sessions; set the agent label `plugin-tools/enabled` to `"false"` to turn
+it off for one agent.
+
 ## Privacy and security
 
 No ads, analytics, or telemetry. Requests go to the Paseo bridges you configure. Pairing tokens
