@@ -900,9 +900,14 @@ assembled specifier.
 The listener cleanup and no-runtime-dependency rules are demonstrated in
 [`VERIFICATION.md`](VERIFICATION.md) §3, §10 and §18.
 
-## Agent tool
+## For agents
 
-Agents can check bridge state and executable health with `send_to_paseo_bridge_status`. Pairing tokens, connection codes, daemon credentials and recent prompt text are never included.
+- `send_to_paseo_bridge_status` reports the bridge's state, port, pairing status, send mode, default provider and the
+  health of the executables it needs (`git`, `gh`). Pairing tokens, connection codes, daemon credentials and recent
+  prompt text are never included. It doesn't start agents, send work or change pairing.
+
+The tool reaches interactive Claude and Codex sessions; set the agent label `plugin-tools/enabled` to `"false"` to turn
+it off for one agent.
 
 ## License
 
