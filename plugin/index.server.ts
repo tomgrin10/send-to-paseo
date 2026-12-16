@@ -7,6 +7,7 @@ import {
   clearRecentSends,
   dispatchesForAgent,
   getSummary,
+  summaryFeed,
   enablePrivateAccess,
   getConnectionCode,
   getStatus,
@@ -17,7 +18,8 @@ import {
   updateAdditionalMachine,
   updateConfig,
 } from "./shared/contracts";
-import { getBridgeStatus, restartBridge, runBridge } from "./server/bridge";
+import { bridgeState, getBridgeStatus, observeBridgeState, restartBridge, runBridge } from "./server/bridge";
+import { ValueFeed, serveFeed } from "./server/feed";
 import { closeDaemon, invokePlugin, warmDaemon } from "./server/daemon";
 import { sendAttention } from "./server/attention";
 import { dependencySnapshot } from "./server/deps";
@@ -38,9 +40,24 @@ import {
 import { requireServerTarget } from "./server/target";
 
 export default function contribute(server: PluginServerContext) {
+  // The sidebar row's summary, pushed on Paseo 0.16+ whenever the bridge state, a save (pairing, a send) or Follow-up's
+  // hold on the failure changes; an older host refuses the feed and the row keeps its 15 s read (`push-before-poll`).
+  const readSummary = async () => {
+    const current = await settings.read();
+    return {
+      state: bridgeState(),
+      paired: current.paired,
+      lastSendAt: current.recentSends[0]?.at ?? null,
+      // Off while Follow-up shows the failure in Needs you (`dotForLastSend`); without Follow-up, as always.
+      lastSendFailed: attention.dotForLastSend(current.recentSends),
+    };
+  };
+  const summary = new ValueFeed(readSummary);
   // A failed send also shows in Follow-up's Needs you when Follow-up is there; only then does the red dot go.
-  const attention = sendAttention(invokePlugin);
-  observeRecentSends((recent) => attention.observe(recent));
+  const attention = sendAttention(invokePlugin, undefined, () => void summary.changed());
+  serveFeed(server, summaryFeed, summary, async (input) => requireServerTarget((input as { serverId: string }).serverId));
+  observeBridgeState(() => void summary.changed());
+  observeRecentSends((recent) => { attention.observe(recent); void summary.changed(); });
   void settings.read().then((current) => attention.observe(current.recentSends), () => undefined);
   const removeTools = contributeAgentTools(server);
   const stopDisplayFeed = registerSettingsFeed(server, displayFeed, server.registerSettings(displayPreferences));
@@ -72,15 +89,7 @@ export default function contribute(server: PluginServerContext) {
 
   server.handle(getSummary, async ({ serverId }) => {
     await requireServerTarget(serverId);
-    const [status, current] = await Promise.all([getBridgeStatus(), settings.read()]);
-    const last = current.recentSends[0];
-    return {
-      state: status.state,
-      paired: status.paired,
-      lastSendAt: last?.at ?? null,
-      // Off while Follow-up shows the failure in Needs you (`dotForLastSend`); without Follow-up, as always.
-      lastSendFailed: attention.dotForLastSend(current.recentSends),
-    };
+    return readSummary();
   });
 
   server.handle(dispatchesForAgent, async ({ serverId, agentId }) => {
@@ -191,6 +200,7 @@ export default function contribute(server: PluginServerContext) {
   // The held daemon connection closes after the bridge has stopped serving requests.
   return async () => {
     observeRecentSends(null);
+    observeBridgeState(null);
     attention.stop();
     stopDisplayFeed();
     removeTools();

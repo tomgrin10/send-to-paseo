@@ -27,8 +27,9 @@ export function sendAttentionItems(recent: readonly RecentSend[]) {
   }];
 }
 
-export function sendAttention(invoke: InvokePluginRpc, call: CallPlugin = pluginCaller(invoke)) {
-  const reporter = new AttentionReporter({ source: "send-to-paseo", call, ttlMs: ATTENTION_TTL_MS });
+export function sendAttention(invoke: InvokePluginRpc, call: CallPlugin = pluginCaller(invoke), onTaken?: () => void) {
+  // `onTaken`: Follow-up took or dropped the failure, so the sidebar's dot may change (the summary feed).
+  const reporter = new AttentionReporter({ source: "send-to-paseo", call, ttlMs: ATTENTION_TTL_MS, onTaken: () => onTaken?.() });
   let used = false;
   return {
     reporter,
