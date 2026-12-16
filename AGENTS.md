@@ -305,6 +305,13 @@ One failure mode that has already cost time elsewhere in this codebase's lineage
    first failure. Only an `ok` answer turns the sidebar's red "last send failed" dot off (`dotForLastSend`); absent,
    too old, slow or unreachable leave it as always. The settings screen's history never changes. Its one resend timer is an unref'd one-shot that `stop()` clears in teardown.
    `plugin/server/attention.test.mjs`.
+8. **Invariant: the sidebar row is pushed, not polled, where the host can push (push-before-poll).** On Paseo 0.16+
+   the server pushes the row's summary on `send-to-paseo.summary-feed` (`plugin/server/feed.ts`) whenever the bridge
+   state, a settings save (pairing, a send) or Follow-up's hold on the failure changes; nothing runs while nothing
+   changes. The client (`plugin/client/feed.ts`) reads `getSummary` every 15 s only while there is no push: no
+   `client.subscribe` (0.14/0.15), a refused feed, or a dropped one waiting to subscribe again (every second for 15 tries,
+   then backing off to 30 s). The contract is a plain `{ name, input, event }` object because the 0.14 SDK has no
+   `defineSubscription`. `plugin/summary-feed.test.mjs` runs both halves over a fake host, plugin reload included.
 
 There are no `setInterval`s in the plugin server, and there must not be: the rate-limit window
 is pruned lazily on each request precisely because a live timer in this subprocess is what hangs

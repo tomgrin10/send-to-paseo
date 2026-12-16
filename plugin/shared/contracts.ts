@@ -603,16 +603,29 @@ export const dispatchesForAgent = defineRpc({
 });
 
 /** Cheap enough for a sidebar row to poll: no provider, mode or dependency probes. */
+const SummarySchema = z.object({
+  state: BridgeStatusSchema.shape.state,
+  paired: z.boolean(),
+  lastSendAt: z.string().nullable(),
+  lastSendFailed: z.boolean(),
+});
+
 export const getSummary = defineRpc({
   name: "send-to-paseo.summary",
   input: SurfaceTargetSchema,
-  output: z.object({
-    state: BridgeStatusSchema.shape.state,
-    paired: z.boolean(),
-    lastSendAt: z.string().nullable(),
-    lastSendFailed: z.boolean(),
-  }),
+  output: SummarySchema,
 });
+
+/**
+ * The summary pushed (plugin subscriptions, Paseo 0.16+): its current value, then each change. A plain object rather
+ * than `defineSubscription`, which the 0.14 SDK lacks; an older host refuses it and the sidebar keeps reading
+ * `getSummary` every 15 s (`client/feed.ts`, invariant `push-before-poll`).
+ */
+export const summaryFeed = {
+  name: "send-to-paseo.summary-feed",
+  input: SurfaceTargetSchema,
+  event: SummarySchema,
+} as const;
 
 export const revealToken = defineRpc({
   name: "send-to-paseo.token.reveal",

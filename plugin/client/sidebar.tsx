@@ -3,7 +3,8 @@ import { View } from "react-native";
 import type { PluginClientContext, PluginSidebarItemProps } from "@getpaseo/plugin/client";
 import { SidebarRow } from "@getpaseo/plugin/client/ui";
 
-import { getSummary } from "../shared/contracts";
+import { getSummary, summaryFeed } from "../shared/contracts";
+import { watchSummary } from "./feed";
 import { summaryAttention, type Summary } from "../shared/summary";
 
 /**
@@ -14,11 +15,8 @@ export function sidebarRow(client: PluginClientContext, title: string) {
   return function SendToPaseoRow({ host, theme, currentScreen, openScreen }: PluginSidebarItemProps) {
     const [summary, setSummary] = useState<Summary | null>(null);
     useEffect(() => {
-      let live = true;
-      const read = () => void client.rpc(getSummary, { serverId: host.id }).then((value) => { if (live) setSummary(value); }, () => undefined);
-      read();
-      const timer = setInterval(read, 15_000);
-      return () => { live = false; clearInterval(timer); };
+      // Pushed on Paseo 0.16+, read every 15 s only while there is no push (`push-before-poll`).
+      return watchSummary<Summary>(client, { read: getSummary, feed: summaryFeed }, host.id, setSummary);
     }, [host.id]);
     const attention = summary === null ? null : summaryAttention(summary);
     const color = attention === null ? null : attention.tone === "danger" ? theme.colors.statusDanger : theme.colors.statusWarning;

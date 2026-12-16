@@ -67,6 +67,16 @@ interface Runtime {
   port: number;
 }
 
+/** Hears each bridge state change (the sidebar summary feed); a listener never fails a transition. */
+let onState: (() => void) | null = null;
+export function observeBridgeState(listener: (() => void) | null): void { onState = listener; }
+function setState(state: BridgeState): void {
+  if (status.state === state) return;
+  status.state = state;
+  try { onState?.(); } catch { /* never fails a transition */ }
+}
+export const bridgeState = (): BridgeState => status.state;
+
 let runtime: Runtime | null = null;
 let startPromise: Promise<void> | null = null;
 let stopping = false;
@@ -599,7 +609,7 @@ async function startBridge(): Promise<void> {
   const port = current?.port ?? DEFAULT_PORT;
   status.configuredPort = port;
   status.port = port;
-  status.state = "starting";
+  setState("starting");
   status.error = null;
 
   const sockets = new Set<Socket>();
@@ -636,7 +646,7 @@ async function startBridge(): Promise<void> {
       server.listen(port, BIND_HOST);
     });
   } catch (error) {
-    status.state = "failed";
+    setState("failed");
     status.error = describeListenError(error as NodeJS.ErrnoException, port);
     console.error(`[send-to-paseo] ${status.error}`);
     server.close();
@@ -649,7 +659,7 @@ async function startBridge(): Promise<void> {
   });
 
   runtime = { server, sockets, port };
-  status.state = "running";
+  setState("running");
   status.startedAt = new Date().toISOString();
   console.log(
     `[send-to-paseo] bridge listening on http://${BIND_HOST}:${port}${isDryRun() ? " (dry run)" : ""}`,
@@ -667,7 +677,7 @@ async function stopBridge(): Promise<void> {
   const active = runtime;
   runtime = null;
   if (active === null) {
-    status.state = "stopped";
+    setState("stopped");
     return;
   }
   const closed = new Promise<void>((done) => {
@@ -684,7 +694,7 @@ async function stopBridge(): Promise<void> {
     timer.unref?.();
   });
   await Promise.race([closed, timeout]);
-  status.state = "stopped";
+  setState("stopped");
   console.log("[send-to-paseo] bridge stopped");
 }
 
@@ -724,7 +734,7 @@ export async function getBridgeStatus(): Promise<BridgeStatus> {
 export function runBridge(): () => Promise<void> {
   stopping = false;
   startPromise = startBridge().catch((error: unknown) => {
-    status.state = "failed";
+    setState("failed");
     status.error = error instanceof Error ? error.message : String(error);
     console.error("[send-to-paseo] bridge failed to start", status.error);
   });
