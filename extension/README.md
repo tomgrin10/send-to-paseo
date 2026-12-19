@@ -118,8 +118,8 @@ Bundles produced:
 | `background.js` | Service worker — owns the token, performs every `fetch`. |
 | `options.js` | Options page. |
 
-Icons are generated at build time by a small PNG encoder in `build.mjs`, so no binaries
-live in the repo.
+Icons come from one source, `plugin/assets/icon.svg`. `npm run icons` exports the PNG sizes into
+`public/icons/` (and the plugin and store copies); `build.mjs` copies them into `dist/`.
 
 ## Load unpacked
 
