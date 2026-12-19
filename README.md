@@ -150,7 +150,7 @@ submission. [Publishing setup and recovery](docs/chrome-web-store/AUTOMATION.md)
 
 ## Credits
 
-The extension uses Paseo's brand mark and Lucide's settings icon. Paseo is Apache-2.0,
+The icon uses Paseo's brand mark, and the extension uses Lucide's settings icon. Paseo is Apache-2.0,
 © 2025-present Mohamed Boudra; Lucide is ISC.
 
 <!-- other-plugins:start (generated from paseo-plugin-kit's other-plugins/plugins.mjs; refresh with `npm run readme:other-plugins`) -->

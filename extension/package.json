@@ -8,12 +8,14 @@
     "build": "node build.mjs",
     "build:test": "node build.mjs --test",
     "watch": "node build.mjs --watch",
+    "icons": "node ../scripts/icons.mjs",
     "typecheck": "tsc -p tsconfig.json",
     "test:unit": "node --test --experimental-strip-types ../test/merge.test.mjs ../test/follow-up.test.mjs ../test/open-workspace.test.mjs ../test/button-state.test.mjs",
     "test:e2e": "node ../test/e2e.mjs",
     "verify": "npm run typecheck && npm run test:unit && npm run build && npm run test:e2e"
   },
   "devDependencies": {
+    "@resvg/resvg-js": "2.6.2",
     "@types/chrome": "^0.1.28",
     "esbuild": "^0.28.2",
     "playwright-core": "1.58.0-alpha-2026-01-16",
