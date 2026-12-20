@@ -609,6 +609,8 @@ or product version bump is needed. Keep the Chrome service account in a personal
 
 Never move or rewrite a published tag. Ship corrections as a new patch release.
 
+**After every stable, update the plugin's listing.** As soon as npm's `latest` shows the new stable (never a beta or an rc), open a PR on [getpaseo/plugins](https://github.com/getpaseo/plugins) titled `Bump tomgrin10/send-to-paseo to X.Y.Z`. Don't wait for the registry's bump bot. In `plugins/tomgrin10/send-to-paseo.json`, repin the artifact (version, `resolved` and `integrity` from npm), set `repository.commit` to the commit `vX.Y.Z` points to and `reviewedAt` to now. Then compare the old and new npm tarballs and update the `review` block to match what the new version does: a `changes` entry, plus every capability, note or dependency entry the release widens ([REVIEW.md](https://github.com/getpaseo/plugins/blob/main/REVIEW.md)). Never understate it. Run `npm run validate -- --changed --online` there, open the PR, and never merge it or nudge the maintainers. If the icon, name, description or screenshots changed, check that https://paseo.sh/plugins/tomgrin10/send-to-paseo shows the new ones too.
+
 ### Things that will stop a release on a fresh machine
 
 Each of these cost time on the v0.3.0 release and none of them is guessable:
