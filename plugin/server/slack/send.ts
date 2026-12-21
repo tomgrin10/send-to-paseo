@@ -120,9 +120,10 @@ function workspaceLabel(workspace: PaseoWorkspace): string {
 }
 
 export async function sendSlackToPaseo(input: SlackSendInput): Promise<void> {
-  const prompt = composeSlackPrompt({ ref: input.ref, permalink: input.permalink, instruction: input.instruction, replyMode: input.replyMode, postHint: (await settings.read()).slack.postHint });
-  const title = slackAgentTitle(input.instruction, input.ref.text);
   const current = await settings.read();
+  // The owner pressed the shortcut (only the owner can), so their Slack name labels the instructions.
+  const prompt = composeSlackPrompt({ ref: input.ref, permalink: input.permalink, instruction: input.instruction, replyMode: input.replyMode, sender: current.slack.ownerName, postHint: current.slack.postHint });
+  const title = slackAgentTitle(input.instruction, input.ref.text);
   const dryRun = isDryRun();
   const labels = { [LABEL_ORIGIN]: "slack", [LABEL_SLACK]: `${input.ref.channelId}/${input.ref.ts}` };
 

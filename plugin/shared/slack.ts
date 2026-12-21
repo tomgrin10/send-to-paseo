@@ -204,6 +204,8 @@ export function composeSlackPrompt(input: {
   replyMode: SlackReplyMode;
   /** "How agents post to Slack" from settings; null or blank: the default tool hint. */
   postHint?: string | null;
+  /** Who pressed the shortcut (the owner's Slack name), for the instructions' label. Null: generic wording. */
+  sender?: string | null;
 }): string {
   const { ref } = input;
   const lines = [
@@ -218,10 +220,15 @@ export function composeSlackPrompt(input: {
   if (ref.files.length > 0) lines.push(`Files: ${ref.files.join(", ")}`);
   lines.push(`Reply: ${replyLine(input.replyMode, ref, input.postHint ?? null)}`);
   const body = ref.text.trim() === "" ? ["> (no text)"] : ref.text.split("\n").map((line) => (line.trim() === "" ? ">" : `> ${line}`));
-  lines.push("Message:", ...body);
+  // Whose words are whose, plainly: the Slack author's message, then the sender's instructions.
+  const author = ref.authorName ?? ref.authorId ?? "someone";
+  const where = channelLabel(ref.channelName) ?? ref.channelId;
+  lines.push(`Message from ${author} in ${where}:`, ...body);
   if (ref.textTrimmed) lines.push("(The message was trimmed; read the rest from the permalink.)");
   const instruction = input.instruction.trim() === "" ? DEFAULT_INSTRUCTION : input.instruction.trim();
-  return `${lines.join("\n")}\n\n${instruction}`;
+  const sender = (input.sender ?? "").trim();
+  const label = sender === "" ? "Instructions from the person who sent this:" : `Instructions from ${sender} (who sent this to Paseo):`;
+  return `${lines.join("\n")}\n\n${label}\n${instruction}`;
 }
 
 export const SlackProvenanceSchema = z.object({
@@ -238,6 +245,8 @@ export const SlackProvenanceSchema = z.object({
   replyMode: SlackReplyModeSchema.nullable(),
   message: z.string(),
   instruction: z.string(),
+  /** Who sent it to Paseo, from the instructions' label; null in older prompts and when unnamed. */
+  senderName: z.string().nullable().default(null),
   text: z.string(),
 });
 export type SlackProvenance = z.infer<typeof SlackProvenanceSchema>;
@@ -270,7 +279,8 @@ export function slackProvenance(text: string): SlackProvenance | null {
         : null;
   const authorField = field("Author");
   const author = authorField === "unknown" ? { name: null, id: null } : unname(authorField);
-  const start = lines.indexOf("Message:");
+  // "Message:" (2.8.0-beta.1/2) or "Message from bob in #acme-ops:".
+  const start = lines.findIndex((line) => line === "Message:" || /^Message from .+:$/.test(line));
   const message = start < 0
     ? ""
     : lines.slice(start + 1).filter((line) => line.startsWith(">")).map((line) => line.replace(/^> ?/, "")).join("\n");
@@ -286,9 +296,18 @@ export function slackProvenance(text: string): SlackProvenance | null {
     permalink: field("Permalink"),
     replyMode,
     message,
-    instruction: text.slice(split + 2).trim(),
+    ...instructionsOf(text.slice(split + 2)),
     text,
   };
+}
+
+/** The instructions after the header, without their label; older prompts have no label. */
+function instructionsOf(rest: string): { instruction: string; senderName: string | null } {
+  const [first = "", ...others] = rest.split("\n");
+  const named = /^Instructions from (.+) \(who sent this to Paseo\):$/.exec(first);
+  if (named) return { instruction: others.join("\n").trim(), senderName: named[1]! };
+  if (/^Instructions from the person who sent this:$/.test(first)) return { instruction: others.join("\n").trim(), senderName: null };
+  return { instruction: rest.trim(), senderName: null };
 }
 
 /** `Slack · <first line>` for the agent list. */

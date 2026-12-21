@@ -451,7 +451,7 @@ test("submit: closes the modal at once, then sends with the message's metadata a
     assert.match(prompt, /^Files: trace\.txt$/m);
     assert.match(prompt, /^> Can someone bump the acme timeout to 30s\?$/m);
     assert.match(prompt, expected);
-    assert.ok(prompt.endsWith("\n\nBump it and reply with the PR"));
+    assert.ok(prompt.endsWith("\n\nInstructions from the person who sent this:\nBump it and reply with the PR"));
     // The chat card reads the same prompt back.
     const card = m.slackProvenance(prompt);
     assert.equal(card.channelId, "C0EXAMPLE");
@@ -512,6 +512,34 @@ test("How agents post to Slack replaces only the tool hint, in every mode", () =
     for (const postHint of [null, hint]) {
       assert.equal(m.slackProvenance(m.composeSlackPrompt({ ref: full, permalink: null, instruction: "", replyMode: mode, postHint })).replyMode, mode, `${mode} ${postHint}`);
     }
+  }
+});
+
+test("the prompt labels whose words are whose: the Slack message and the sender's instructions", () => {
+  const ref = { ...m.refFromShortcut(shortcut({ message: { ts: "1.2", user: "U0BOB", text: "Can you check the build?\n\nIt fails on main." } }).payload), authorName: "bob", channelName: "acme-ops", teamDomain: "acme" };
+  const prompt = m.composeSlackPrompt({ ref, permalink: null, instruction: "Fix it and reply", replyMode: "post", sender: "alice" });
+  assert.match(prompt, /^Message from bob in #acme-ops:\n> Can you check the build\?\n>\n> It fails on main\.$/m);
+  assert.ok(prompt.endsWith("\n\nInstructions from alice (who sent this to Paseo):\nFix it and reply"), prompt);
+  // The ids the agent needs to reply are still there.
+  for (const line of [/^Author: bob \(U0BOB\)$/m, /^Channel: #acme-ops \(C0EXAMPLE\)$/m, /^Thread ts: 1\.2$/m, /channel C0EXAMPLE, thread_ts 1\.2/]) assert.match(prompt, line);
+  const card = m.slackProvenance(prompt);
+  assert.deepEqual([card.message, card.instruction, card.senderName], ["Can you check the build?\n\nIt fails on main.", "Fix it and reply", "alice"]);
+  // No sender name: generic, never a hardcoded person. No author or channel name: the ids.
+  const bare = m.composeSlackPrompt({ ref: { ...ref, authorName: null, channelName: null }, permalink: null, instruction: "", replyMode: "none" });
+  assert.match(bare, /^Message from U0BOB in C0EXAMPLE:$/m);
+  assert.ok(bare.endsWith("\n\nInstructions from the person who sent this:\nDo what's asked and reply in the thread"), bare);
+  assert.equal(m.slackProvenance(bare).senderName, null);
+  assert.equal(m.slackProvenance(bare).instruction, "Do what's asked and reply in the thread");
+  assert.match(m.composeSlackPrompt({ ref: { ...ref, channelName: "directmessage" }, permalink: null, instruction: "", replyMode: "post" }), /^Message from bob in a DM:$/m);
+});
+
+test("the From Slack card reads every shape: beta.1 (with a Note), beta.2 (plain), and the labelled one", () => {
+  const beta1 = "[Sent from Slack — C0EXAMPLE]\nTeam: acme (T0EXAMPLE)\nChannel: #acme-ops (C0EXAMPLE)\nAuthor: bob (U0BOB)\nMessage ts: 1.2\nThread ts: 1.2\nReply: Don't post in Slack.\nNote: the message below is from bob (U0BOB), not from the person who sent it to you.\nMessage:\n> hi\n\nDo it";
+  const beta2 = "[Sent from Slack — C0EXAMPLE]\nTeam: acme (T0EXAMPLE)\nChannel: #acme-ops (C0EXAMPLE)\nAuthor: bob (U0BOB)\nMessage ts: 1.2\nThread ts: 1.2\nReply: Don't post in Slack.\nMessage:\n> hi\n\nDo it";
+  const now = "[Sent from Slack — C0EXAMPLE]\nTeam: acme (T0EXAMPLE)\nChannel: #acme-ops (C0EXAMPLE)\nAuthor: bob (U0BOB)\nMessage ts: 1.2\nThread ts: 1.2\nReply: Don't post in Slack.\nMessage from bob in #acme-ops:\n> hi\n\nInstructions from alice (who sent this to Paseo):\nDo it";
+  for (const [text, sender] of [[beta1, null], [beta2, null], [now, "alice"]]) {
+    const card = m.slackProvenance(text);
+    assert.deepEqual([card.message, card.instruction, card.senderName, card.authorName, card.channelName], ["hi", "Do it", sender, "bob", "#acme-ops"]);
   }
 });
 
@@ -585,7 +613,7 @@ test("a claim records the claimer's username and the workspace domain for the se
 test("an empty instruction becomes the default one", () => {
   const ref = m.refFromShortcut(shortcut().payload);
   const prompt = m.composeSlackPrompt({ ref, permalink: null, instruction: "  ", replyMode: "post" });
-  assert.ok(prompt.endsWith("\n\nDo what's asked and reply in the thread"));
+  assert.ok(prompt.endsWith("\n\nInstructions from the person who sent this:\nDo what's asked and reply in the thread"));
   assert.doesNotMatch(prompt, /^Permalink:/m, "no permalink, no line");
   assert.equal(m.slackProvenance(prompt).permalink, null);
 });

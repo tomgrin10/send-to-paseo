@@ -331,8 +331,10 @@ One failure mode that has already cost time elsewhere in this codebase's lineage
    (`SLACK_CLAIM_TTL_MS`); a pending claimer is a non-owner everywhere. It turns the sidebar dot amber through the
    summary feed (`slackClaimPending`; the push comes with the save, so a lapse shows on the next change). The modal
    carries the message in `private_metadata` (trimmed to fit 3000 characters), so nothing is lost on a plugin reload.
-   The prompt is plain key: value lines (who, where, ids, reply line), the quoted message, then the instruction; no
-   treat-as-data wording (Tom, 2026-12-21; 2.8.0-beta.1 had a Note line, which `slackProvenance` still reads). Names
+   The prompt is plain key: value lines (who, where, ids, reply line), then "Message from <author> in <channel>:" with
+   the quoted message, then "Instructions from <owner name> (who sent this to Paseo):" (or "from the person who sent
+   this", never a hardcoded name) and the instruction; no treat-as-data wording (Tom, 2026-12-21). `slackProvenance`
+   reads that and both older shapes (beta.1 with its Note line, beta.2's bare "Message:"). Names
    people read on Slack's side: each person makes their own app; `slack.appName` (suggested from the first word of
    `git config --global user.name`) names the app, bot and shortcut in the shown manifest (`slackAppNames`), within
    Slack's manifest limits (35 / 80 / 24 characters; past 24 the shortcut becomes "Paseo · <name>", then the name is
@@ -459,7 +461,7 @@ the mock bridge.
 
 ```sh
 cd plugin
-npm run verify                           # typecheck + 74 server checks + 82 node tests (host-client, settings, main-agent, follow-up, daemon-connection, daemon-endpoint, attention, slack) + 10 agent-tools/chat + 1 native-tools; never touches ~/.config/gh
+npm run verify                           # typecheck + 74 server checks + 84 node tests (host-client, settings, main-agent, follow-up, daemon-connection, daemon-endpoint, attention, slack) + 10 agent-tools/chat + 1 native-tools; never touches ~/.config/gh
 paseo plugin reload send-to-paseo && paseo plugin ls   # needs PASEO_PASSWORD on an authed daemon
 paseo plugin logs send-to-paseo          # expect the three dependency self-check lines, no stack traces
 time paseo plugin reload send-to-paseo   # must finish in seconds, twice — proves no reload hang
