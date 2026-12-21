@@ -20,6 +20,8 @@ Choose a workspace, start a new agent or continue with an existing one, and send
 - With [Follow-up](https://github.com/tomgrin10/paseo-follow-up), see which workspace owns the PR and what it needs, and open it in Paseo from the PR page.
   The button itself shows when it's your turn: a word like **Merge ready**, **Asks you** or
   **Conflict** beside the label, a small blue dot while an agent works, nothing while you wait.
+- From Slack, too: send a Slack message to an agent from the message's menu, and it answers in the thread
+  as you. Optional and off by default; it works without the Chrome extension.
 - Send work to your laptop or another connected Paseo machine.
 - See where every send went: the agent's chat opens on a card with the PR, your instruction,
   and why it landed in that workspace, and the Send to Paseo screen in Paseo lists recent sends.
@@ -71,33 +73,58 @@ See the [integration and security contract](docs/follow-up-integration.md).
 
 ## Send a Slack message to Paseo
 
-Turn it on under **Send to Paseo → Slack** (it's off by default). Then, on any Slack message, open the message's
-**⋯** menu (long-press on a phone) and choose **Send to Paseo**. A Slack modal asks where to send it (a new agent in
-your default project, or one of your recent agents), an optional instruction, and how to reply:
+Hand a Slack message to an agent without leaving Slack. It's off until you turn it on, and it doesn't need the Chrome
+extension: it works from the Slack desktop app and your phone, with no browser open.
 
-- **Post the reply as me** (the default): the agent answers in that thread with your own Slack tools.
-- **Draft a reply in the thread (I send it)**: the agent leaves a draft for you to send.
-- **Don't reply in Slack.**
+### Use it
 
-The agent gets the message, its author, channel, thread and permalink, so it knows where to answer. **Skip the modal**
-makes it one click: the shortcut sends straight to your defaults.
+On any Slack message, open the **⋯** menu (long-press on a phone) and choose **Send to Paseo**. A small form opens:
 
-It doesn't need the Chrome extension, pairing or an open browser: the plugin talks to Slack itself over Socket Mode
-(no public URL), so it works from the Slack desktop app alone.
+- **Send to**: a new agent, or one of your recent agents.
+- **Project**: where a new agent starts. Your default project is picked for you; choose another for this message if
+  you like.
+- **Instruction**: what you want done. Leave it empty for "Do what's asked and reply in the thread".
+- **Reply**: **Post the reply as me** (the default: the agent answers in that thread as you), **Draft a reply in the
+  thread (I send it)**, or **Don't reply in Slack**.
 
-Setup, once: create a Slack app from the manifest shown in the Slack section (Socket Mode, one message shortcut,
-the `commands` scope only), install it, and paste its two tokens there: the bot token (`xoxb-…`) and an app-level
-token (`xapp-…`, `connections:write`). Tokens stay in the plugin's own settings file and are shown only as previews.
-Then claim it: use the shortcut on any message, press **Use as me**, and press **Allow** in the Slack section in Paseo
-(the sidebar item shows a dot while a request waits). A claim from Slack alone never makes an owner, so a colleague
-who finds the shortcut first can't start agents on your machine: you'd see their request and press **Deny**. One
-request waits at a time, for 15 minutes. After that it only works for the owner. Reset the owner from the same
-section.
+Press **Send**. The agent gets the message, who wrote it and where, the thread to answer in, and your instruction,
+each clearly labelled ("Message from bob in #acme-ops", "Instructions from alice"). Its chat in Paseo opens on a From
+Slack card that shows the same.
 
-**For teammates.** Each person sets up their own Slack app with their own Paseo; there is no shared app. Put your name
-in **Name on the app** in the Slack section: the manifest then names the app and its shortcut after you ("Send to
-Paseo · alice"), because every installed app's shortcut shows in every member's message menu. Anyone else who uses
-yours is told it's private.
+Want one click? Turn on **Skip the modal**: the shortcut then sends straight to your defaults.
+
+### Set it up, once
+
+1. In Paseo, open **Send to Paseo → Slack → Setup and manifest**. Type your name in **Name on the app** and press
+   **Copy manifest**.
+2. At [api.slack.com/apps](https://api.slack.com/apps), choose **Create New App → From a manifest**, pick your
+   workspace, paste the manifest, and install the app. If your workspace requires admin approval for apps,
+   installing sends your admins a request.
+3. Copy the **Bot User OAuth Token** (`xoxb-…`, under OAuth & Permissions) and an **app-level token** with
+   `connections:write` (`xapp-…`, under Basic Information → App-Level Tokens). Paste both into the Slack section and
+   turn Slack on.
+4. Use the shortcut on any message and press **Use as me**, then press **Allow** in the Slack section in Paseo (the
+   sidebar item shows a dot while the request waits).
+
+The plugin connects to Slack from your machine (Socket Mode), so Slack never needs a public address for it. The app
+asks for one Slack permission, `commands`. Tokens stay in the plugin's own settings file and show only as previews.
+
+Only the person you allow can use your shortcut. A request from Slack never makes an owner by itself, so a colleague
+who finds the shortcut first can't start agents on your machine: you'd see their request in Paseo and press
+**Deny**. One request waits at a time, for 15 minutes. You can reset the owner in the same section.
+
+### For teammates
+
+Each person sets up their own Slack app with their own Paseo; there is no shared app. Every installed app's shortcut
+shows in every member's message menu, so the manifest names your app and its shortcut after you ("Send to Paseo ·
+alice"). Anyone else who uses yours is told it's private.
+
+### If the agent can't post to Slack
+
+The agent replies with your own Slack tools, so the reply comes from you, not a bot. It looks for
+`slack_send_message` (or `slack_send_message_draft`), searches for it if it isn't loaded, and says so in Paseo if it
+can't post. If your agents reach Slack some other way, describe it in **How agents post to Slack** (for example "the
+acme-slack CLI: acme-slack send"); leave it empty otherwise.
 
 <details>
 <summary>The Slack app manifest (without a name; the Slack section fills yours in)</summary>
