@@ -80,6 +80,7 @@ export function SlackSection<S extends Styles>({ hostId, theme, compact, styles,
   const update = useRpc(updateSlack);
   const [appDraft, setAppDraft] = useState("");
   const [botDraft, setBotDraft] = useState("");
+  const [hintDraft, setHintDraft] = useState<string | null>(null);
   const [nameDraft, setNameDraft] = useState<string | null>(null);
   const [showSetup, setShowSetup] = useState<boolean | null>(null);
   const [picking, setPicking] = useState<"project" | "target" | null>(null);
@@ -301,6 +302,25 @@ export function SlackSection<S extends Styles>({ hostId, theme, compact, styles,
           radio(config.replyMode === mode, REPLY_MODE_LABELS[mode], null, () => save.mutate({ replyMode: mode }), mode),
         )}
         <Text style={styles.muted}>The agent replies with your own Slack tools, so a reply comes from you, not a bot.</Text>
+        <View style={{ gap: 4, marginTop: 6 }}>
+          <Text style={styles.body}>How agents post to Slack</Text>
+          <View style={[styles.row, { flexWrap: "wrap" }]}>
+            <TextInput
+              value={hintDraft ?? config.postHint}
+              onChangeText={setHintDraft}
+              placeholder="e.g. the acme-slack CLI: acme-slack send (drafts: acme-slack draft)"
+              placeholderTextColor={c.foregroundMuted}
+              autoCapitalize="none"
+              autoCorrect={false}
+              maxLength={300}
+              style={[styles.input, { flex: 1, minWidth: compact ? 160 : 260 }]}
+              accessibilityLabel="How agents post to Slack"
+            />
+            <Button label="Save" styles={styles} disabled={hintDraft === null || hintDraft === config.postHint || save.isPending}
+              onPress={() => save.mutate({ postHint: hintDraft ?? "" }, { onSuccess: () => setHintDraft(null) })} />
+          </View>
+          <Text style={styles.muted}>Optional. Empty: agents use slack_send_message, looking it up if it isn&apos;t loaded. Fill it in only if they reach Slack another way.</Text>
+        </View>
       </View>
 
       <View style={{ ...styles.row, borderTopWidth: 1, borderTopColor: c.border, paddingTop: 10 }}>

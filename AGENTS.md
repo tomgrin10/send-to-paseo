@@ -344,7 +344,11 @@ One failure mode that has already cost time elsewhere in this codebase's lineage
    up by id (`findSlackAgent`), never from the modal's list of 20. Sends reuse `withPaseo`, the provider/profile/mode defaults and Recent sends (`origin: "slack"`), and read
    nothing from pairing, the bridge token or the HTTP listener: it works with the extension absent. New agents get
    a `branch-off` worktree in `slack.defaultProjectId` (Paseo names it); an existing agent is steered. Both tokens
-   live in `settings.json` (0600), never logged, previews only over RPC. The reply default is `DEFAULT_REPLY_MODE`
+   live in `settings.json` (0600), never logged, previews only over RPC. The reply line (`replyLine`) names slack_send_message / slack_send_message_draft and tells the agent to look the
+   tool up if it isn't loaded (2.8.0-beta.3's first real send failed: the tool was reachable only through a CLI), and
+   ends "If you can't post, say so in your final message."; `slack.postHint` ("How agents post to Slack", empty by
+   default) replaces only the tool hint. Never put a real machine's CLI line in the repo; examples say "the acme-slack
+   CLI". The reply default is `DEFAULT_REPLY_MODE`
    (`post`: the agent answers as the user with the user's own Slack tools) in `shared/slack.ts`; changing it is one
    line. `server/slack.test.mjs` (fake WebSocket and fetch, plus Node's real WebSocket against a local stand-in; no
    slack.com in CI).
@@ -455,7 +459,7 @@ the mock bridge.
 
 ```sh
 cd plugin
-npm run verify                           # typecheck + 74 server checks + 80 node tests (host-client, settings, main-agent, follow-up, daemon-connection, daemon-endpoint, attention, slack) + 10 agent-tools/chat + 1 native-tools; never touches ~/.config/gh
+npm run verify                           # typecheck + 74 server checks + 82 node tests (host-client, settings, main-agent, follow-up, daemon-connection, daemon-endpoint, attention, slack) + 10 agent-tools/chat + 1 native-tools; never touches ~/.config/gh
 paseo plugin reload send-to-paseo && paseo plugin ls   # needs PASEO_PASSWORD on an authed daemon
 paseo plugin logs send-to-paseo          # expect the three dependency self-check lines, no stack traces
 time paseo plugin reload send-to-paseo   # must finish in seconds, twice — proves no reload hang

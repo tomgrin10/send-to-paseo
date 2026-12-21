@@ -1,5 +1,12 @@
 # Verification log — `send-to-paseo` plugin
 
+## 2026-12-21 — Slack reply delivery
+
+Tests first: the two new tests in `server/slack.test.mjs` failed on main (the reply line had no look-it-up or
+can't-post wording and no hint override), then passed. `npm run verify`: 74 server checks, 82 node tests (36 in
+slack.test.mjs): the default reply line in post, draft and none; "How agents post to Slack" replacing only the tool
+hint in each mode (an invented "acme-slack CLI"); blank meaning default; the card reading the mode either way.
+
 ## 2026-12-21 — a name on each person's Slack app
 
 `npm run verify` passed: 74 server checks, 80 node tests (34 of them `server/slack.test.mjs`). The new test pins the

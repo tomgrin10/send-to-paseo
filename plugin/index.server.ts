@@ -55,6 +55,7 @@ function slackConfig(slack: Settings["slack"], suggestedName: string | null): Sl
     ownerName: slack.ownerName,
     ownerTeamDomain: slack.ownerTeamDomain,
     pendingClaim: slack.ownerUserId === null ? liveClaim(slack.pendingClaim) : null,
+    postHint: slack.postHint ?? "",
     appName: slack.appName ?? suggestedName ?? "",
     defaultTarget: slack.defaultTarget,
     defaultProjectId: slack.defaultProjectId,
@@ -236,7 +237,7 @@ export default function contribute(server: PluginServerContext) {
     return { config: slackConfig(current.slack, suggested), connection: slack.connection(), projects, agents };
   });
 
-  server.handle(updateSlack, async ({ serverId, enabled, appToken, botToken, defaultTarget, defaultProjectId, replyMode, skipModal, resetOwner, answerClaim, appName }) => {
+  server.handle(updateSlack, async ({ serverId, enabled, appToken, botToken, defaultTarget, defaultProjectId, replyMode, skipModal, resetOwner, answerClaim, appName, postHint }) => {
     await requireServerTarget(serverId);
     const patch: Partial<Settings["slack"]> = {};
     if (appToken !== undefined) {
@@ -255,6 +256,7 @@ export default function contribute(server: PluginServerContext) {
     if (replyMode !== undefined) patch.replyMode = replyMode;
     if (skipModal !== undefined) patch.skipModal = skipModal;
     if (appName !== undefined) patch.appName = cleanAppName(appName);
+    if (postHint !== undefined) patch.postHint = postHint.trim() === "" ? null : postHint.trim().replace(/\s+/g, " ");
     if (resetOwner === true) {
       patch.ownerUserId = null;
       patch.ownerTeamId = null;
