@@ -1,5 +1,13 @@
 # Verification log — `send-to-paseo` plugin
 
+## 2026-12-21 — project picker in the Slack modal
+
+Tests first: the four new tests in `server/slack.test.mjs` failed on main (no project field), then passed. `npm run
+verify` (rebased on the reply-delivery and label changes): 74 server checks, 88 node tests (42 in slack.test.mjs): the field sorted like Paseo's New workspace with the
+default preselected or nothing chosen; over 100 projects an external_select whose block_suggestion answers by name, at
+most 100, nothing for a non-owner; the submission's projectId for a new agent and none for an existing agent; a missing
+project as a field error with no send; skip-the-modal with no default project opening the modal.
+
 ## 2026-12-21 — labelled message and instructions in the Slack prompt
 
 Tests first: the two new tests in `server/slack.test.mjs` failed on main (no "Message from" / "Instructions from"

@@ -276,7 +276,7 @@ export function SlackSection<S extends Styles>({ hostId, theme, compact, styles,
             ? <Text style={styles.muted}>No projects in Paseo yet.</Text>
             : projects.map((entry) => radio(entry.id === config.defaultProjectId, entry.name, null, () => save.mutate({ defaultProjectId: entry.id }), entry.id))
           : null}
-        <Text style={styles.muted}>Each one gets its own new worktree there.</Text>
+        <Text style={styles.muted}>Each one gets its own new worktree. The modal starts on this project; you can pick another for each message.</Text>
       </View>
 
       <View style={{ gap: 4, borderTopWidth: 1, borderTopColor: c.border, paddingTop: 10 }}>

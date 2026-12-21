@@ -6,7 +6,7 @@ import { isDryRun } from "../send";
 import { profileProviderId, resolveDefaultMode, resolveDefaultProvider, resolveSelectedProfile } from "../resolve";
 import { settings } from "../settings";
 import type { SlackSendInput } from "./app";
-import type { TargetOptions } from "./views";
+import { sortProjects, type TargetOptions } from "./views";
 
 /**
  * A Slack message into Paseo, on the same machinery as a PR send: the one held daemon connection (`withPaseo`), the
@@ -81,14 +81,14 @@ export async function findSlackAgent(
 }
 
 /** The modal's "Send to" choices. */
+/** The modal's "Send to" choices and the projects a new agent can start in (labelled as Paseo labels them). */
 export async function slackTargets(): Promise<TargetOptions> {
-  const defaultProjectId = (await settings.read()).slack.defaultProjectId;
   return withPaseo(async (paseo) => {
     const [projects, agents] = await Promise.all([paseo.projects.list(), listSlackAgents(paseo)]);
-    const project = projects.projects.find((entry) => entry.projectId === defaultProjectId);
     return {
-      newLabel: project === undefined ? "New agent (choose a default project in Paseo)" : `New agent in ${projectName(project)}`,
+      newLabel: "New agent",
       agents,
+      projects: sortProjects(projects.projects.map((project) => ({ id: project.projectId, name: projectName(project) }))),
     };
   });
 }
@@ -139,10 +139,11 @@ export async function sendSlackToPaseo(input: SlackSendInput): Promise<void> {
       return { agentId: agent.id, workspaceLabel: agent.label, workspaceCreated: false, provider: "existing", modeId: null, dispatch: "main" as const, deepLink: buildAgentDeepLink({ serverId, agentId: agent.id }), agentTitle: agent.label };
     }
 
-    const projectId = current.slack.defaultProjectId;
-    if (projectId === null) throw new Error("Choose a default project for Slack in Send to Paseo's settings.");
+    // The modal's choice, else the settings default (skip-the-modal only sends when there is one).
+    const projectId = input.projectId ?? current.slack.defaultProjectId;
+    if (projectId === null) throw new Error("Choose a project for the new agent.");
     const project = (await paseo.projects.list()).projects.find((entry) => entry.projectId === projectId);
-    if (project === undefined) throw new Error("The default project for Slack is no longer in Paseo. Choose another in settings.");
+    if (project === undefined) throw new Error("That project is no longer in Paseo. Choose another.");
     const profile = await resolveSelectedProfile(paseo);
     const provider = await resolveDefaultProvider(paseo, profile);
     const modeId = await resolveDefaultMode(paseo, provider, { profile });

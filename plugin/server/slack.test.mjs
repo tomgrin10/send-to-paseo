@@ -122,7 +122,7 @@ function fakeApp(settings0, overrides = {}) {
       return "pending";
     },
     api: () => api,
-    targets: async () => ({ newLabel: "New agent in acme", agents: [{ id: "agent-1", label: "Main · acme" }] }),
+    targets: async () => ({ newLabel: "New agent", agents: [{ id: "agent-1", label: "Main · acme" }], projects: state.projects ?? PROJECTS }),
     send: overrides.send ?? (async (input) => { sends.push(input); }),
     recordFailure: async (input, error) => { failures.push({ input, error: error.message }); },
     log: () => undefined,
@@ -139,7 +139,12 @@ async function run(handler, envelope) {
 /** WebSocket close codes. */
 const NORMAL = 1e3, ABNORMAL = 1e3 + 6;
 
-const owned = { ownerUserId: "U0ALICE", pendingClaim: null, defaultTarget: "new", replyMode: "post", skipModal: false };
+const owned = { ownerUserId: "U0ALICE", pendingClaim: null, defaultTarget: "new", defaultProjectId: "p-acme", replyMode: "post", skipModal: false };
+/** A submission's form values with a project picked, so the owner check is what a test exercises. */
+const PICKED = { project: { project: { selected_option: { value: "p-acme" } } } };
+/** Invented projects, in no particular order. */
+const PROJECTS = [{ id: "p-web10", name: "web-10" }, { id: "p-acme", name: "acme" }, { id: "p-web2", name: "web-2" }, { id: "p-billing", name: "Billing-service" }];
+const submitWith = (view, values, userId = "U0ALICE") => ({ envelope_id: "e-sub", type: "interactive", payload: { type: "view_submission", trigger_id: "t", user: { id: userId }, view: { ...view, state: { values } } } });
 
 // ---------------------------------------------------------------------------------------------------------------
 // Socket Mode
@@ -280,7 +285,7 @@ const claimClick = (userId, metadata, extra = {}) => ({
 });
 const forgedSubmit = (userId) => {
   const view = m.sendView({ ref: m.refFromShortcut(shortcut().payload), targets: { newLabel: "New agent in acme", agents: [] }, defaultTarget: "new", replyMode: "post" });
-  return { envelope_id: "e-forged", type: "interactive", payload: { type: "view_submission", trigger_id: "t", user: { id: userId }, view: { ...view, state: { values: {} } } } };
+  return { envelope_id: "e-forged", type: "interactive", payload: { type: "view_submission", trigger_id: "t", user: { id: userId }, view: { ...view, state: { values: PICKED } } } };
 };
 
 test("unclaimed: Use as me only asks Paseo to confirm; nothing is sent and no owner is made", async () => {
@@ -366,7 +371,7 @@ test("after Allow the owner's shortcut opens the send modal and the send goes th
   await run(app.handler, shortcut());
   const view = app.views.at(-1).view;
   assert.equal(view.callback_id, "send_to_paseo_modal");
-  await run(app.handler, { envelope_id: "e", type: "interactive", payload: { type: "view_submission", trigger_id: "t", user: { id: "U0ALICE" }, view: { ...view, state: { values: {} } } } });
+  await run(app.handler, { envelope_id: "e", type: "interactive", payload: { type: "view_submission", trigger_id: "t", user: { id: "U0ALICE" }, view: { ...view, state: { values: PICKED } } } });
   assert.equal(app.sends.length, 1);
   // An old claim modal pressed by the owner goes straight to the send modal.
   await run(app.handler, claimClick("U0ALICE", view.private_metadata));
@@ -383,7 +388,7 @@ test("anyone but the owner is told it's private, and can't send", async () => {
   assert.match(JSON.stringify(app.views[1].view), /private/);
   // A forged submission from someone else is acked (Slack needs that) and dropped.
   const view = m.sendView({ ref: m.refFromShortcut(shortcut().payload), targets: { newLabel: "New agent in acme", agents: [] }, defaultTarget: "new", replyMode: "post" });
-  const reply = await run(app.handler, { envelope_id: "e", type: "interactive", payload: { type: "view_submission", user: { id: "U0MALLORY" }, view: { ...view, state: { values: {} } } } });
+  const reply = await run(app.handler, { envelope_id: "e", type: "interactive", payload: { type: "view_submission", user: { id: "U0MALLORY" }, view: { ...view, state: { values: PICKED } } } });
   assert.deepEqual(reply.ack, { response_action: "clear" });
   assert.equal(app.sends.length, 0);
 });
@@ -396,12 +401,13 @@ test("the send modal: quote, Send to, Instruction, Reply (post as me by default)
   assert.equal(view.callback_id, "send_to_paseo_modal");
   assert.equal(view.title.text, "Send to Paseo");
   assert.equal(view.submit.text, "Send");
-  const [quote, target, instruction, reply] = view.blocks;
+  const [quote, target, project, instruction, reply] = view.blocks;
+  assert.equal(project.block_id, "project");
   assert.equal(quote.type, "section");
   assert.match(quote.text.text, /^<@U0BOB> in <#C0EXAMPLE>\n>Can someone bump/);
   assert.match(quote.text.text, /1 file: trace\.txt/);
   assert.equal(target.element.type, "static_select");
-  assert.deepEqual(target.element.options.map((o) => [o.text.text, o.value]), [["New agent in acme", "new"], ["Main · acme", "agent-1"]]);
+  assert.deepEqual(target.element.options.map((o) => [o.text.text, o.value]), [["New agent", "new"], ["Main · acme", "agent-1"]]);
   assert.equal(target.element.initial_option.value, "new");
   assert.equal(instruction.optional, true);
   assert.equal(instruction.element.multiline, true);
@@ -541,6 +547,70 @@ test("the From Slack card reads every shape: beta.1 (with a Note), beta.2 (plain
     const card = m.slackProvenance(text);
     assert.deepEqual([card.message, card.instruction, card.senderName, card.authorName, card.channelName], ["hi", "Do it", sender, "bob", "#acme-ops"]);
   }
+});
+
+test("the modal has a project field like Paseo's New workspace: names, sorted, the settings default preselected", async () => {
+  const app = fakeApp(owned);
+  await run(app.handler, shortcut());
+  const view = app.views[0].view;
+  const block = view.blocks.find((b) => b.block_id === "project");
+  assert.ok(block, "a project field");
+  assert.equal(block.optional, true, "Slack doesn't require it; a new agent does (checked on submit)");
+  assert.equal(block.element.type, "static_select");
+  assert.deepEqual(block.element.options.map((o) => [o.text.text, o.value]), [["acme", "p-acme"], ["Billing-service", "p-billing"], ["web-2", "p-web2"], ["web-10", "p-web10"]]);
+  assert.equal(block.element.initial_option.value, "p-acme");
+  // No default project: the field shows with nothing chosen.
+  const none = fakeApp({ ...owned, defaultProjectId: null });
+  await run(none.handler, shortcut());
+  const empty = none.views[0].view.blocks.find((b) => b.block_id === "project");
+  assert.equal(empty.element.initial_option, undefined);
+});
+
+test("over 100 projects: a searchable external_select, answered from the list the modal opened with", async () => {
+  const many = Array.from({ length: 130 }, (_, i) => ({ id: `p-${i}`, name: `proj-${String(i).padStart(3, "0")}` }));
+  const app = fakeApp({ ...owned, defaultProjectId: "p-120", projects: many });
+  await run(app.handler, shortcut());
+  const block = app.views[0].view.blocks.find((b) => b.block_id === "project");
+  assert.equal(block.element.type, "external_select");
+  assert.equal(block.element.min_query_length, 0);
+  assert.equal(block.element.initial_option.value, "p-120");
+  const reply = app.handler({ envelope_id: "e-sug", type: "interactive", payload: { type: "block_suggestion", user: { id: "U0ALICE" }, action_id: "project", block_id: "project", value: "proj-12", view: app.views[0].view } });
+  assert.deepEqual(reply.ack.options.map((o) => o.value), Array.from({ length: 10 }, (_, i) => `p-${120 + i}`));
+  const all = app.handler({ envelope_id: "e-sug2", type: "interactive", payload: { type: "block_suggestion", user: { id: "U0ALICE" }, action_id: "project", block_id: "project", value: "", view: app.views[0].view } });
+  assert.equal(all.ack.options.length, 100, "Slack's cap");
+  // Someone else's suggestion request gets nothing.
+  const stranger = app.handler({ envelope_id: "e-sug3", type: "interactive", payload: { type: "block_suggestion", user: { id: "U0MALLORY" }, action_id: "project", block_id: "project", value: "", view: app.views[0].view } });
+  assert.deepEqual(stranger.ack, { options: [] });
+});
+
+test("submit carries the chosen project for a new agent; an existing agent ignores it; a new agent with none is a field error", async () => {
+  const app = fakeApp(owned);
+  await run(app.handler, shortcut());
+  const view = app.views[0].view;
+  await run(app.handler, submitWith(view, { target: { target: { selected_option: { value: "new" } } }, project: { project: { selected_option: { value: "p-web2" } } } }));
+  assert.equal(app.sends.at(-1).projectId, "p-web2");
+  await run(app.handler, submitWith(view, { target: { target: { selected_option: { value: "agent-1" } } }, project: { project: { selected_option: { value: "p-web2" } } } }));
+  assert.equal(app.sends.at(-1).target, "agent-1");
+  assert.equal(app.sends.at(-1).projectId, null, "existing-agent targets ignore it");
+  const reply = await run(app.handler, submitWith(view, { target: { target: { selected_option: { value: "new" } } }, project: { project: { selected_option: null } } }));
+  assert.equal(reply.ack.response_action, "errors");
+  assert.match(reply.ack.errors.project, /project/i);
+  assert.equal(app.sends.length, 2, "nothing sent without a project");
+});
+
+test("skip the modal with no default project opens the modal instead of failing; with one it sends there", async () => {
+  const none = fakeApp({ ...owned, skipModal: true, defaultProjectId: null });
+  await run(none.handler, shortcut());
+  assert.equal(none.sends.length, 0);
+  assert.equal(none.failures.length, 0);
+  assert.equal(none.views[0].view.callback_id, "send_to_paseo_modal");
+  const set = fakeApp({ ...owned, skipModal: true });
+  await run(set.handler, shortcut());
+  assert.equal(set.sends[0].projectId, "p-acme");
+  // An existing-agent default needs no project.
+  const agent = fakeApp({ ...owned, skipModal: true, defaultProjectId: null, defaultTarget: "agent-1" });
+  await run(agent.handler, shortcut());
+  assert.equal(agent.sends[0].target, "agent-1");
 });
 
 test("an existing agent is looked up by id, not from the newest 20; archived agents and subagents are refused", async () => {
@@ -704,7 +774,7 @@ test("runs with no Chrome pairing and no bridge: connects, opens the modal, send
   ws.message({ ...shortcut(), envelope_id: "e-2b" });
   const update = await waitFor(() => opens().length === 2 && opens()[1]);
   assert.equal(update.body.view.callback_id, "send_to_paseo_modal");
-  ws.message({ envelope_id: "e-3", type: "interactive", payload: { type: "view_submission", user: { id: "U0ALICE" }, trigger_id: "t", view: { ...update.body.view, state: { values: {} } } } });
+  ws.message({ envelope_id: "e-3", type: "interactive", payload: { type: "view_submission", user: { id: "U0ALICE" }, trigger_id: "t", view: { ...update.body.view, state: { values: PICKED } } } });
   await waitFor(() => sends.length === 1);
   assert.equal(sends[0].replyMode, "post", "the saved default when the radio isn't touched");
   assert.equal((await m.settings.read()).paired, false, "still unpaired");
