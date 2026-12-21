@@ -1,5 +1,15 @@
 # Verification log — `send-to-paseo` plugin
 
+## 2026-12-21 — Slack claim needs Allow in Paseo
+
+`npm run verify` passed: typecheck, 74 server checks, 79 node tests (33 of them `server/slack.test.mjs`). New: Use as
+me records only a pending claim and shows "Confirm in Paseo" (no owner, no send view, a forged submission from the
+claimer dropped); a second claimer while one is pending gets the waiting view and can't replace or change it; the
+store's one-claim rule, the 15-minute lapse, Allow (owner with names) and Deny (nobody), and Allow refused for anyone
+but the claimer shown; after Allow the shortcut opens the send modal and sends; a 2.8.0-beta.1 settings file with an
+owner keeps it with no new confirmation; the amber sidebar dot. One mutation (treating a pending claim as the owner)
+failed two tests and was restored.
+
 ## 2026-12-21 — Slack message shortcut
 
 `npm run verify` passed: typecheck, 74 server checks, 75 node tests (29 of them `server/slack.test.mjs`), 10

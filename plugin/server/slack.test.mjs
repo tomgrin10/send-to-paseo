@@ -25,6 +25,7 @@ const m = await load(`
   export * from "./server/slack/views.ts";
   export * from "./server/slack/index.ts";
   export { findSlackAgent } from "./server/slack/send.ts";
+  export { summaryAttention } from "./shared/summary.ts";
   export * from "./shared/slack.ts";
   export { settings } from "./server/settings.ts";
 `);
@@ -114,7 +115,12 @@ function fakeApp(settings0, overrides = {}) {
   };
   const handler = m.createSlackApp({
     readSettings: async () => ({ ...state }),
-    claimOwner: async (userId) => { if (state.ownerUserId === null) state.ownerUserId = userId; return state.ownerUserId; },
+    requestClaim: async (claim) => {
+      if (state.ownerUserId !== null) return state.ownerUserId === claim.userId ? "owner" : "owned";
+      if (state.pendingClaim) return state.pendingClaim.userId === claim.userId ? "pending" : "pending-other";
+      state.pendingClaim = { ...claim, requestedAt: new Date().toISOString() };
+      return "pending";
+    },
     api: () => api,
     targets: async () => ({ newLabel: "New agent in acme", agents: [{ id: "agent-1", label: "Main · acme" }] }),
     send: overrides.send ?? (async (input) => { sends.push(input); }),
@@ -133,7 +139,7 @@ async function run(handler, envelope) {
 /** WebSocket close codes. */
 const NORMAL = 1e3, ABNORMAL = 1e3 + 6;
 
-const owned = { ownerUserId: "U0ALICE", defaultTarget: "new", replyMode: "post", skipModal: false };
+const owned = { ownerUserId: "U0ALICE", pendingClaim: null, defaultTarget: "new", replyMode: "post", skipModal: false };
 
 // ---------------------------------------------------------------------------------------------------------------
 // Socket Mode
@@ -268,23 +274,103 @@ test("stop closes the socket and cancels a pending reconnect", async () => {
 // Owner lock and modal
 // ---------------------------------------------------------------------------------------------------------------
 
-test("unclaimed: the first shortcut asks to claim, claiming opens the send modal", async () => {
+const claimClick = (userId, metadata, extra = {}) => ({
+  envelope_id: "e-claim", type: "interactive",
+  payload: { type: "block_actions", user: { id: userId, team_id: "T0EXAMPLE", ...extra }, actions: [{ action_id: "send_to_paseo_claim" }], view: { id: "V0EXAMPLE", private_metadata: metadata } },
+});
+const forgedSubmit = (userId) => {
+  const view = m.sendView({ ref: m.refFromShortcut(shortcut().payload), targets: { newLabel: "New agent in acme", agents: [] }, defaultTarget: "new", replyMode: "post" });
+  return { envelope_id: "e-forged", type: "interactive", payload: { type: "view_submission", trigger_id: "t", user: { id: userId }, view: { ...view, state: { values: {} } } } };
+};
+
+test("unclaimed: Use as me only asks Paseo to confirm; nothing is sent and no owner is made", async () => {
   const app = fakeApp({ ...owned, ownerUserId: null });
   await run(app.handler, shortcut());
-  assert.equal(app.views.length, 1);
   assert.equal(app.views[0].op, "open");
   assert.equal(app.views[0].trigger, "trig-1");
   const claim = app.views[0].view;
   assert.match(JSON.stringify(claim.blocks), /Use Send to Paseo as <@U0ALICE>\?/);
-  assert.equal(app.sends.length, 0);
-  await run(app.handler, {
-    envelope_id: "e-2", type: "interactive",
-    payload: { type: "block_actions", user: { id: "U0ALICE", team_id: "T0EXAMPLE" }, actions: [{ action_id: "send_to_paseo_claim" }], view: { id: "V0EXAMPLE", private_metadata: claim.private_metadata } },
-  });
-  assert.equal(app.state.ownerUserId, "U0ALICE");
+  await run(app.handler, claimClick("U0ALICE", claim.private_metadata, { username: "alice" }));
+  assert.equal(app.state.ownerUserId, null, "a claim from Slack never makes an owner");
+  assert.equal(app.state.pendingClaim.userId, "U0ALICE");
+  assert.equal(app.state.pendingClaim.name, "alice");
   assert.equal(app.views[1].op, "update");
-  assert.equal(app.views[1].id, "V0EXAMPLE");
-  assert.equal(app.views[1].view.callback_id, "send_to_paseo_modal");
+  assert.equal(app.views[1].view.callback_id, undefined, "not the send modal");
+  assert.match(JSON.stringify(app.views[1].view.blocks), /Confirm in Paseo.*Allow\*?, then use the shortcut again/);
+  // The claimer pressing the shortcut again before Allow: the same Confirm view, still nothing sent.
+  await run(app.handler, shortcut());
+  assert.match(JSON.stringify(app.views[2].view.blocks), /Confirm in Paseo/);
+  // A forged submission from the pending claimer is acked and dropped.
+  const reply = await run(app.handler, forgedSubmit("U0ALICE"));
+  assert.deepEqual(reply.ack, { response_action: "clear" });
+  assert.equal(app.sends.length, 0);
+});
+
+test("a second claimer while one is pending is told to wait and can't replace or change the claim", async () => {
+  const app = fakeApp({ ...owned, ownerUserId: null });
+  await run(app.handler, claimClick("U0ALICE", m.encodeRef(m.refFromShortcut(shortcut().payload)), { username: "alice" }));
+  const before = { ...app.state.pendingClaim };
+  await run(app.handler, shortcut({ user: { id: "U0MALLORY" } }));
+  assert.match(JSON.stringify(app.views.at(-1).view), /waiting for its owner to confirm in Paseo/);
+  await run(app.handler, claimClick("U0MALLORY", m.encodeRef(m.refFromShortcut(shortcut().payload)), { username: "mallory" }));
+  assert.match(JSON.stringify(app.views.at(-1).view), /waiting for its owner to confirm in Paseo/);
+  assert.deepEqual(app.state.pendingClaim, before);
+  await run(app.handler, forgedSubmit("U0MALLORY"));
+  assert.equal(app.sends.length, 0);
+});
+
+test("the settings store: one pending claim, lapses after 15 minutes, Allow makes the owner, Deny makes nobody", async () => {
+  await m.settings.updateSlack({ ownerUserId: null, ownerTeamId: null, ownerName: null, ownerTeamDomain: null, pendingClaim: null });
+  const t0 = Date.parse("2026-12-21T10:00:00Z");
+  const alice = { userId: "U0ALICE", name: "alice", teamId: "T0EXAMPLE", teamDomain: "acme" };
+  const mallory = { userId: "U0MALLORY", name: "mallory", teamId: "T0EXAMPLE", teamDomain: "acme" };
+  assert.equal(await m.settings.requestSlackClaim(alice, t0), "pending");
+  assert.equal(await m.settings.requestSlackClaim(alice, t0 + 60_000), "pending", "re-clicking keeps the same claim");
+  assert.equal((await m.settings.read()).slack.pendingClaim.requestedAt, new Date(t0).toISOString(), "not refreshed by a re-click");
+  assert.equal(await m.settings.requestSlackClaim(mallory, t0 + 60_000), "pending-other");
+  assert.equal((await m.settings.read()).slack.pendingClaim.userId, "U0ALICE", "a second claimer doesn't replace it");
+  assert.equal(await m.settings.answerSlackClaim("U0MALLORY", true, t0 + 60_000), false, "Allow only applies to the claim shown");
+  assert.equal((await m.settings.read()).slack.ownerUserId, null);
+  // Lapsed: nobody owns it, the claim can't be allowed, and the next person may ask.
+  const late = t0 + m.SLACK_CLAIM_TTL_MS;
+  assert.equal(m.liveClaim((await m.settings.read()).slack.pendingClaim, late), null);
+  assert.equal(await m.settings.answerSlackClaim("U0ALICE", true, late), false);
+  assert.equal(await m.settings.requestSlackClaim(mallory, late), "pending");
+  // Deny: cleared, nobody owns it.
+  assert.equal(await m.settings.answerSlackClaim("U0MALLORY", false, late + 1e3), true);
+  let slack = (await m.settings.read()).slack;
+  assert.deepEqual([slack.ownerUserId, slack.pendingClaim], [null, null]);
+  // Allow: the claimer is the owner, with the names for the settings screen.
+  const t1 = Date.now();
+  assert.equal(await m.settings.requestSlackClaim(alice, t1), "pending");
+  assert.equal(await m.settings.answerSlackClaim("U0ALICE", true, t1 + 1e3), true);
+  slack = (await m.settings.read()).slack;
+  assert.deepEqual([slack.ownerUserId, slack.ownerName, slack.ownerTeamId, slack.ownerTeamDomain, slack.pendingClaim], ["U0ALICE", "alice", "T0EXAMPLE", "acme", null]);
+  assert.equal(await m.settings.requestSlackClaim(alice, t1 + 2000), "owner");
+  assert.equal(await m.settings.requestSlackClaim(mallory, t1 + 2000), "owned");
+  await m.settings.updateSlack({ ownerUserId: null, ownerTeamId: null, ownerName: null, ownerTeamDomain: null, pendingClaim: null });
+});
+
+test("a pending claim puts the amber dot on the sidebar row, below a bridge or send failure", () => {
+  const base = { state: "running", paired: true, lastSendAt: null, lastSendFailed: false };
+  assert.equal(m.summaryAttention(base), null);
+  assert.deepEqual(m.summaryAttention({ ...base, slackClaimPending: true }), { tone: "warning", label: "Someone wants to use your Slack shortcut" });
+  assert.equal(m.summaryAttention({ ...base, slackClaimPending: true, lastSendFailed: true }).tone, "danger");
+});
+
+test("after Allow the owner's shortcut opens the send modal and the send goes through", async () => {
+  const app = fakeApp({ ...owned, ownerUserId: null });
+  await run(app.handler, claimClick("U0ALICE", m.encodeRef(m.refFromShortcut(shortcut().payload))));
+  // Allow in Paseo.
+  Object.assign(app.state, { ownerUserId: app.state.pendingClaim.userId, pendingClaim: null });
+  await run(app.handler, shortcut());
+  const view = app.views.at(-1).view;
+  assert.equal(view.callback_id, "send_to_paseo_modal");
+  await run(app.handler, { envelope_id: "e", type: "interactive", payload: { type: "view_submission", trigger_id: "t", user: { id: "U0ALICE" }, view: { ...view, state: { values: {} } } } });
+  assert.equal(app.sends.length, 1);
+  // An old claim modal pressed by the owner goes straight to the send modal.
+  await run(app.handler, claimClick("U0ALICE", view.private_metadata));
+  assert.equal(app.views.at(-1).view.callback_id, "send_to_paseo_modal");
 });
 
 test("anyone but the owner is told it's private, and can't send", async () => {
@@ -455,11 +541,11 @@ test("a prompt written before names existed still reads back (ids only)", () => 
   assert.equal(m.decodeRef(legacy).authorName, null);
 });
 
-test("claiming records the owner's username and the workspace domain for the settings screen", async () => {
+test("a claim records the claimer's username and the workspace domain for the settings screen", async () => {
   const claims = [];
   const handler = m.createSlackApp({
     readSettings: async () => ({ ...owned, ownerUserId: null }),
-    claimOwner: async (userId, teamId, names) => { claims.push({ userId, teamId, ...names }); return userId; },
+    requestClaim: async (claim) => { claims.push(claim); return "pending"; },
     api: () => ({ openView: async () => {}, updateView: async () => {}, permalink: async () => null }),
     targets: async () => ({ newLabel: "New agent", agents: [] }), send: async () => {}, recordFailure: async () => {}, log: () => {},
   });
@@ -498,7 +584,7 @@ test("a failed send is recorded and, while the trigger is fresh, shown in a smal
 test("the target list falls back to New agent when Paseo is slow, so the trigger_id doesn't expire", async () => {
   const views = [];
   const handler = m.createSlackApp({
-    readSettings: async () => owned, claimOwner: async () => "U0ALICE",
+    readSettings: async () => owned, requestClaim: async () => "owner",
     api: () => ({ openView: async (t, v) => views.push(v), updateView: async () => {}, permalink: async () => null }),
     // Slow, not hung: a ref'd timer keeps the event loop alive while the unref'd fallback fires.
     targets: () => new Promise((r) => setTimeout(() => r({ newLabel: "late", agents: [] }), 3e3)), send: async () => {}, recordFailure: async () => {}, log: () => {},
@@ -553,8 +639,15 @@ test("runs with no Chrome pairing and no bridge: connects, opens the modal, send
   assert.equal(open.auth, "Bearer xoxb-1-EXAMPLE", "Slack's Web API gets the bot token");
   assert.match(JSON.stringify(open.body.view), /Use Send to Paseo as <@U0ALICE>/);
   ws.message({ envelope_id: "e-2", type: "interactive", payload: { type: "block_actions", user: { id: "U0ALICE", team_id: "T0EXAMPLE" }, actions: [{ action_id: "send_to_paseo_claim" }], view: { id: "V0EXAMPLE", private_metadata: open.body.view.private_metadata } } });
-  const update = await waitFor(() => slack.calls.find((c) => c.method === "views.update"));
-  assert.equal((await m.settings.read()).slack.ownerUserId, "U0ALICE");
+  const confirm = await waitFor(() => slack.calls.find((c) => c.method === "views.update"));
+  assert.match(JSON.stringify(confirm.body.view), /Confirm in Paseo/);
+  assert.equal((await m.settings.read()).slack.ownerUserId, null, "not an owner until Allow");
+  // Allow in Paseo, then the shortcut again.
+  assert.equal(await m.settings.answerSlackClaim("U0ALICE", true), true);
+  const opens = () => slack.calls.filter((c) => c.method === "views.open");
+  ws.message({ ...shortcut(), envelope_id: "e-2b" });
+  const update = await waitFor(() => opens().length === 2 && opens()[1]);
+  assert.equal(update.body.view.callback_id, "send_to_paseo_modal");
   ws.message({ envelope_id: "e-3", type: "interactive", payload: { type: "view_submission", user: { id: "U0ALICE" }, trigger_id: "t", view: { ...update.body.view, state: { values: {} } } } });
   await waitFor(() => sends.length === 1);
   assert.equal(sends[0].replyMode, "post", "the saved default when the radio isn't touched");
@@ -583,6 +676,18 @@ test("tokens are stored 0600 and an older settings.json without Slack keeps its 
   assert.equal(read.slack.enabled, false);
   assert.equal(read.slack.replyMode, "post");
   assert.equal(read.slack.defaultTarget, "new");
+  assert.equal(read.slack.pendingClaim, null);
+  // A 2.8.0-beta.1 file whose owner claimed straight from Slack keeps that owner, with no new confirmation.
+  const beta1 = await mkdtemp(join(tmpdir(), "stp-slack-beta1-"));
+  await mkdir(join(beta1, "plugin-data", "send-to-paseo"), { recursive: true });
+  await writeFile(join(beta1, "plugin-data", "send-to-paseo", "settings.json"), JSON.stringify({ version: 1, token: "keep-me-too", port: 7788, defaultProvider: null, paired: true, recentSends: [], allowedExtensionIds: [],
+    slack: { enabled: true, appToken: "xapp-1-x", botToken: "xoxb-1-x", ownerUserId: "U0ALICE", ownerTeamId: "T0EXAMPLE", ownerName: "alice", ownerTeamDomain: "acme", defaultTarget: "new", defaultProjectId: null, replyMode: "post", skipModal: false } }));
+  process.env.PASEO_HOME = beta1;
+  const upgraded = await load(`export { settings } from "./server/settings.ts";`);
+  const kept = (await upgraded.settings.read()).slack;
+  assert.deepEqual([kept.ownerUserId, kept.pendingClaim, (await upgraded.settings.read()).token], ["U0ALICE", null, "keep-me-too"]);
+  assert.equal(await upgraded.settings.requestSlackClaim({ userId: "U0ALICE", name: "alice", teamId: "T0EXAMPLE", teamDomain: "acme" }), "owner");
+  assert.equal(await upgraded.settings.requestSlackClaim({ userId: "U0MALLORY", name: null, teamId: null, teamDomain: null }), "owned");
   process.env.PASEO_HOME = home;
 });
 

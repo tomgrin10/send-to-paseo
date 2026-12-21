@@ -1,16 +1,18 @@
-import { SLACK_CALLBACK_ID, type SlackMessageRef, type SlackReplyMode } from "../../shared/slack";
+import { SLACK_CALLBACK_ID, liveClaim, type SlackClaim, type SlackMessageRef, type SlackReplyMode } from "../../shared/slack";
 import type { SlackApi } from "./api";
 import type { EnvelopeReply, SlackEnvelope } from "./socket";
 import {
   CLAIM_ACTION_ID,
   SEND_VIEW_ID,
   claimView,
+  confirmView,
   decodeRef,
   errorView,
   privateView,
   readSubmission,
   refFromShortcut,
   sendView,
+  waitingView,
   type TargetOptions,
 } from "./views";
 
@@ -19,12 +21,14 @@ import {
  * with fakes. Every reply acks at once (`socket.ts` sends it before running `after`).
  *
  * The owner lock: an installed app's shortcut is usable by anyone in the Slack workspace, but this one starts agents
- * on the owner's machine. Only `ownerUserId` may send. Unclaimed, the first shortcut asks "Use as me?"; anyone else
+ * on the owner's machine. Only `ownerUserId` may send. Unclaimed, the shortcut asks "Use as me?", and pressing it only
+ * records a pending claim: the owner is made in Paseo (Allow), never from Slack. One pending claim at a time; anyone else
  * after that is told it is private. Checked again on every step, never only when the modal opened.
  */
 
 export interface SlackOwnerSettings {
   ownerUserId: string | null;
+  pendingClaim: SlackClaim | null;
   defaultTarget: string;
   replyMode: SlackReplyMode;
   skipModal: boolean;
@@ -40,7 +44,8 @@ export interface SlackSendInput {
 
 export interface SlackAppDeps {
   readSettings(): Promise<SlackOwnerSettings>;
-  claimOwner(userId: string, teamId: string | null, names: { name: string | null; teamDomain: string | null }): Promise<string>;
+  /** Records a pending claim (never an owner): Allow in Paseo makes the owner. */
+  requestClaim(claim: Omit<SlackClaim, "requestedAt">): Promise<"owner" | "owned" | "pending" | "pending-other">;
   /** Null when there is no bot token. */
   api(): SlackApi | null;
   /** The "Send to" choices. Must answer fast: the trigger_id is only good for 3 s. */
@@ -101,7 +106,8 @@ export function createSlackApp(deps: SlackAppDeps): (envelope: SlackEnvelope) =>
     if (api === null || triggerId === null || userId === null || ref === null) return;
     const current = await deps.readSettings();
     if (current.ownerUserId === null) {
-      await api.openView(triggerId, claimView(ref, userId));
+      const pending = liveClaim(current.pendingClaim);
+      await api.openView(triggerId, pending === null ? claimView(ref, userId) : pending.userId === userId ? confirmView() : waitingView());
       return;
     }
     if (current.ownerUserId !== userId) {
@@ -124,12 +130,17 @@ export function createSlackApp(deps: SlackAppDeps): (envelope: SlackEnvelope) =>
     const ref = decodeRef(payload.view?.private_metadata);
     if (api === null || userId === null || viewId === null || ref === null) return;
     const teamId = str(payload.user?.team_id) ?? str(payload.team?.id);
-    const owner = await deps.claimOwner(userId, teamId, { name: str(payload.user?.username) ?? str(payload.user?.name), teamDomain: str(payload.team?.domain) ?? ref.teamDomain });
-    if (owner !== userId) {
-      await api.updateView(viewId, privateView());
+    const outcome = await deps.requestClaim({ userId, teamId, name: str(payload.user?.username) ?? str(payload.user?.name), teamDomain: str(payload.team?.domain) ?? ref.teamDomain });
+    if (outcome === "pending") {
+      deps.log("[send-to-paseo] Slack: someone asked to use the shortcut; waiting for Allow in Paseo");
+      await api.updateView(viewId, confirmView());
       return;
     }
-    deps.log("[send-to-paseo] Slack shortcut claimed");
+    if (outcome !== "owner") {
+      await api.updateView(viewId, outcome === "pending-other" ? waitingView() : privateView());
+      return;
+    }
+    // Already the owner (an old claim modal): carry on to the send modal.
     const current = await deps.readSettings();
     const targets = await targetsInTime();
     await api.updateView(viewId, sendView({ ref, targets, defaultTarget: current.defaultTarget, replyMode: current.replyMode }));

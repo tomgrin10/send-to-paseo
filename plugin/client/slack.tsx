@@ -15,6 +15,7 @@ import {
   type SlackConnection,
   type SlackReplyMode,
 } from "../shared/slack";
+import { ago } from "../shared/overview";
 import { tabular, tint } from "./theme";
 
 /**
@@ -208,12 +209,30 @@ export function SlackSection<S extends Styles>({ hostId, theme, compact, styles,
         </View>
       ) : null}
 
+      {config.pendingClaim === null ? null : (
+        <View
+          accessibilityRole="alert"
+          style={{ ...styles.row, flexWrap: "wrap", borderRadius: 8, padding: 10, backgroundColor: tint(c.statusWarning, c) }}
+        >
+          <View style={{ flex: 1, gap: 2, minWidth: 176 }}>
+            <Text style={styles.body}>
+              {config.pendingClaim.name ?? config.pendingClaim.userId}
+              {(config.pendingClaim.teamDomain ?? config.pendingClaim.teamId) === null ? "" : ` in ${config.pendingClaim.teamDomain ?? config.pendingClaim.teamId}`} wants to use this shortcut
+              <Text style={styles.muted}>{` · ${ago(config.pendingClaim.requestedAt)}`}</Text>
+            </Text>
+            <Text style={styles.muted}>Allow only if it&apos;s you: the owner can start agents on this machine that reply as them.</Text>
+          </View>
+          <Button label="Deny" styles={styles} disabled={save.isPending} onPress={() => save.mutate({ answerClaim: { userId: config.pendingClaim!.userId, allow: false } })} />
+          <Button label="Allow" styles={styles} primary disabled={save.isPending} onPress={() => save.mutate({ answerClaim: { userId: config.pendingClaim!.userId, allow: true } })} />
+        </View>
+      )}
+
       <View style={{ ...styles.row, borderTopWidth: 1, borderTopColor: c.border, paddingTop: 10, flexWrap: "wrap" }}>
         <View style={{ flex: 1, gap: 2, minWidth: 176 }}>
           <Text style={styles.body}>Owner</Text>
           <Text style={config.ownerUserId === null ? styles.muted : config.ownerName === null ? styles.mono : styles.muted}>
             {config.ownerUserId === null
-              ? "Nobody yet. The first person to use the shortcut is asked to claim it; anyone else is told it's private."
+              ? "Nobody yet. Use the shortcut in Slack, press Use as me, then Allow here. Until then it sends nothing."
               : `${config.ownerName ?? config.ownerUserId}${(config.ownerTeamDomain ?? config.ownerTeamId) === null ? "" : ` in ${config.ownerTeamDomain ?? config.ownerTeamId}`}`}
           </Text>
         </View>
