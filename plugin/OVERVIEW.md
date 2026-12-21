@@ -27,7 +27,7 @@ talks to.
 ## What it never does on its own
 
 It starts or messages an agent only when you send from a paired extension, or, with Slack turned on, when the Slack
-user who claimed the shortcut sends a message with it. The bridge listens on `127.0.0.1` (port
+user you allowed in Paseo sends a message with it (a claim made in Slack waits for your Allow). The bridge listens on `127.0.0.1` (port
 7788 by default), needs the pairing token for every request but a health check, and refuses requests from web pages.
 The agent runs on this host with the permission mode you chose, so pair only extensions you trust. No ads, analytics
 or telemetry.

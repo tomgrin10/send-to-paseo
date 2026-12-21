@@ -38,7 +38,7 @@ import {
   testMachine,
 } from "./server/peers";
 import { requireServerTarget } from "./server/target";
-import { getSlack, updateSlack, slackTokenProblem, type SlackConfig } from "./shared/slack";
+import { getSlack, liveClaim, updateSlack, slackTokenProblem, type SlackConfig } from "./shared/slack";
 import { runSlack } from "./server/slack/index";
 import { listSlackAgents, listSlackProjects } from "./server/slack/send";
 import { previewToken, type Settings } from "./server/settings";
@@ -53,6 +53,7 @@ function slackConfig(slack: Settings["slack"]): SlackConfig {
     ownerTeamId: slack.ownerTeamId,
     ownerName: slack.ownerName,
     ownerTeamDomain: slack.ownerTeamDomain,
+    pendingClaim: slack.ownerUserId === null ? liveClaim(slack.pendingClaim) : null,
     defaultTarget: slack.defaultTarget,
     defaultProjectId: slack.defaultProjectId,
     replyMode: slack.replyMode,
@@ -71,6 +72,8 @@ export default function contribute(server: PluginServerContext) {
       lastSendAt: current.recentSends[0]?.at ?? null,
       // Off while Follow-up shows the failure in Needs you (`dotForLastSend`); without Follow-up, as always.
       lastSendFailed: attention.dotForLastSend(current.recentSends),
+      // Someone asked to use the Slack shortcut and only Allow in Paseo can make them its owner.
+      slackClaimPending: current.slack.ownerUserId === null && liveClaim(current.slack.pendingClaim) !== null,
     };
   };
   const summary = new ValueFeed(readSummary);
@@ -230,7 +233,7 @@ export default function contribute(server: PluginServerContext) {
     return { config: slackConfig(current.slack), connection: slack.connection(), projects, agents };
   });
 
-  server.handle(updateSlack, async ({ serverId, enabled, appToken, botToken, defaultTarget, defaultProjectId, replyMode, skipModal, resetOwner }) => {
+  server.handle(updateSlack, async ({ serverId, enabled, appToken, botToken, defaultTarget, defaultProjectId, replyMode, skipModal, resetOwner, answerClaim }) => {
     await requireServerTarget(serverId);
     const patch: Partial<Settings["slack"]> = {};
     if (appToken !== undefined) {
@@ -253,6 +256,10 @@ export default function contribute(server: PluginServerContext) {
       patch.ownerTeamId = null;
       patch.ownerName = null;
       patch.ownerTeamDomain = null;
+      patch.pendingClaim = null;
+    }
+    if (answerClaim !== undefined && !(await settings.answerSlackClaim(answerClaim.userId, answerClaim.allow))) {
+      throw new Error("That request is no longer waiting: it was answered, it lapsed, or someone already owns the shortcut.");
     }
     const next = await settings.updateSlack(patch);
     await slack.reconcile();

@@ -610,6 +610,8 @@ const SummarySchema = z.object({
   paired: z.boolean(),
   lastSendAt: z.string().nullable(),
   lastSendFailed: z.boolean(),
+  /** Additive: a Slack claim waits for Allow or Deny on the settings screen. */
+  slackClaimPending: z.boolean().optional(),
 });
 
 export const getSummary = defineRpc({

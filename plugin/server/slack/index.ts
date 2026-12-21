@@ -41,7 +41,7 @@ export function runSlack(options: SlackRuntimeOptions = {}): SlackRuntime {
 
   const app = createSlackApp({
     readSettings: async () => (await settings.read()).slack,
-    claimOwner: (userId, teamId, names) => settings.claimSlackOwner(userId, teamId, names),
+    requestClaim: (claim) => settings.requestSlackClaim(claim),
     api: () => (botToken === null ? null : slackApi(fetcher, botToken)),
     targets: options.paseo?.targets ?? slackTargets,
     send: options.paseo?.send ?? sendSlackToPaseo,

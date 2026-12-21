@@ -123,13 +123,39 @@ export function claimView(ref: SlackMessageRef, userId: string) {
     blocks: [
       {
         type: "section",
-        text: { type: "mrkdwn", text: `*Use Send to Paseo as <@${userId}>?*\nOnly you will be able to send messages to your Paseo agents with this shortcut. You can reset this in Paseo.` },
+        text: { type: "mrkdwn", text: `*Use Send to Paseo as <@${userId}>?*\nOnly you will be able to send messages to your Paseo agents with this shortcut. You confirm it in Paseo next, and can reset it there.` },
       },
       {
         type: "actions",
         elements: [{ type: "button", action_id: CLAIM_ACTION_ID, style: "primary", text: plain("Use as me"), value: "claim" }],
       },
     ],
+  };
+}
+
+/** A claim is waiting for Allow in Paseo; nothing is sent until then. */
+export function confirmView() {
+  return {
+    type: "modal",
+    title: plain("Send to Paseo"),
+    close: plain("Close"),
+    blocks: [
+      {
+        type: "section",
+        text: { type: "mrkdwn", text: "*Confirm in Paseo*\nOpen Send to Paseo → Slack and press *Allow*, then use the shortcut again." },
+      },
+      { type: "context", elements: [{ type: "mrkdwn", text: "The request lapses after 15 minutes." }] },
+    ],
+  };
+}
+
+/** Someone else's claim is waiting for the owner's answer. */
+export function waitingView() {
+  return {
+    type: "modal",
+    title: plain("Send to Paseo"),
+    close: plain("Close"),
+    blocks: [{ type: "section", text: { type: "mrkdwn", text: "This shortcut is private: it's waiting for its owner to confirm in Paseo." } }],
   };
 }
 

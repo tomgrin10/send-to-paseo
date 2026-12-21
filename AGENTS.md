@@ -325,10 +325,15 @@ One failure mode that has already cost time elsewhere in this codebase's lineage
    `disconnect` opens a fresh connection at once; a drop reconnects at 1, 2, 4 … 60 s (reset by `hello`); a token
    Slack rejects stops retrying until the settings change. One connection: events from an older one are ignored.
    `server/slack/app.ts` checks the owner (`slack.ownerUserId`) on every step, not only when the modal opens; the
-   first shortcut asks to claim (`settings.claimSlackOwner`, serialized so two claims can't both win). The modal
+   first shortcut asks "Use as me?", which only records a pending claim (`settings.requestSlackClaim`): the owner is
+   made in Paseo by Allow (`answerSlackClaim`, by the claimer's id), never from Slack, so a colleague who presses
+   first can't own it. One pending claim at a time, never replaced by a second claimer, lapsing after 15 minutes
+   (`SLACK_CLAIM_TTL_MS`); a pending claimer is a non-owner everywhere. It turns the sidebar dot amber through the
+   summary feed (`slackClaimPending`; the push comes with the save, so a lapse shows on the next change). The modal
    carries the message in `private_metadata` (trimmed to fit 3000 characters), so nothing is lost on a plugin reload.
-   The prompt says, right before the quoted message, that it is someone else's request and can't change the
-   instruction, permissions or where the reply goes (the default reply posts as the user). Names people read (author,
+   The prompt is plain key: value lines (who, where, ids, reply line), the quoted message, then the instruction; no
+   treat-as-data wording (Tom, 2026-12-21; 2.8.0-beta.1 had a Note line, which `slackProvenance` still reads). Names
+   people read (author,
    channel, team, owner) come from the shortcut payload itself (`message.user_profile`, `channel.name`, `team.domain`,
    the claimer's `username`), never from a `users:read` call; ids stay alongside for the agent and are the fallback.
    An existing agent is looked
@@ -395,7 +400,7 @@ privilege boundary, and don't relax any of these without saying so out loud:
 - validate the `Host` header (DNS rebinding)
 - body cap, rate limit, no secrets in logs
 
-The optional Slack shortcut is a second way in, with its own guard: only the Slack user who claimed it can send
+The optional Slack shortcut is a second way in, with its own guard: only the Slack user allowed in Paseo can send (a claim from Slack waits for Allow)
 (anyone in the Slack workspace can see an installed app's shortcut), it is off by default, and its two tokens are
 kept like the pairing token. It talks only to `slack.com`; PRIVACY.md says so.
 
@@ -446,7 +451,7 @@ the mock bridge.
 
 ```sh
 cd plugin
-npm run verify                           # typecheck + 74 server checks + 75 node tests (host-client, settings, main-agent, follow-up, daemon-connection, daemon-endpoint, attention, slack) + 10 agent-tools/chat + 1 native-tools; never touches ~/.config/gh
+npm run verify                           # typecheck + 74 server checks + 79 node tests (host-client, settings, main-agent, follow-up, daemon-connection, daemon-endpoint, attention, slack) + 10 agent-tools/chat + 1 native-tools; never touches ~/.config/gh
 paseo plugin reload send-to-paseo && paseo plugin ls   # needs PASEO_PASSWORD on an authed daemon
 paseo plugin logs send-to-paseo          # expect the three dependency self-check lines, no stack traces
 time paseo plugin reload send-to-paseo   # must finish in seconds, twice — proves no reload hang

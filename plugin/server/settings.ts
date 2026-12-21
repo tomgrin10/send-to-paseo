@@ -9,7 +9,7 @@ import {
   RecentSendSchema,
   type RecentSend,
 } from "../shared/contracts";
-import { DEFAULT_REPLY_MODE, NEW_AGENT_TARGET, SlackReplyModeSchema } from "../shared/slack";
+import { DEFAULT_REPLY_MODE, NEW_AGENT_TARGET, SlackClaimSchema, SlackReplyModeSchema, liveClaim, type SlackClaim } from "../shared/slack";
 
 /**
  * The bridge's own state: the pairing token, the port, the default provider
@@ -35,6 +35,8 @@ const SlackSettingsSchema = z.object({
   /** For people to read: the owner's Slack username and the workspace's domain, when Slack sent them. */
   ownerName: z.string().nullable().default(null),
   ownerTeamDomain: z.string().nullable().default(null),
+  /** A claim from Slack waiting for Allow in Paseo; never an owner by itself. */
+  pendingClaim: SlackClaimSchema.nullable().default(null),
   /** `new` (a new agent in `defaultProjectId`) or an agent id. */
   defaultTarget: z.string().default(NEW_AGENT_TARGET),
   defaultProjectId: z.string().nullable().default(null),
@@ -42,6 +44,8 @@ const SlackSettingsSchema = z.object({
   skipModal: z.boolean().default(false),
 });
 export type SlackSettings = z.infer<typeof SlackSettingsSchema>;
+/** What a claim request did: you already own it, someone else does, yours is waiting, or someone else's is. */
+export type SlackClaimOutcome = "owner" | "owned" | "pending" | "pending-other";
 
 export function slackDefaults(): SlackSettings {
   return SlackSettingsSchema.parse({});
@@ -274,15 +278,35 @@ export const settings = {
     }),
 
   /**
-   * Claims the shortcut for `userId` only while nobody owns it; returns the owner afterwards. Serialized, so two
-   * people pressing Claim at once can't both win.
+   * Someone in Slack asks to own the shortcut. Never makes an owner: it records one pending claim for Allow in Paseo.
+   * Serialized, so two people asking at once can't both be recorded, and a second asker never replaces a standing
+   * claim (it lapses after `SLACK_CLAIM_TTL_MS`).
    */
-  claimSlackOwner: (userId: string, teamId: string | null, names: { name: string | null; teamDomain: string | null } = { name: null, teamDomain: null }): Promise<string> =>
+  requestSlackClaim: (claim: Omit<SlackClaim, "requestedAt">, now = Date.now()): Promise<SlackClaimOutcome> =>
     serialize(async () => {
       const current = await load();
-      if (current.slack.ownerUserId !== null) return current.slack.ownerUserId;
-      await persist({ ...current, slack: { ...current.slack, ownerUserId: userId, ownerTeamId: teamId, ownerName: names.name, ownerTeamDomain: names.teamDomain } });
-      return userId;
+      const owner = current.slack.ownerUserId;
+      if (owner !== null) return owner === claim.userId ? "owner" : "owned";
+      const pending = liveClaim(current.slack.pendingClaim, now);
+      if (pending !== null) return pending.userId === claim.userId ? "pending" : "pending-other";
+      await persist({ ...current, slack: { ...current.slack, pendingClaim: { ...claim, requestedAt: new Date(now).toISOString() } } });
+      return "pending";
+    }),
+
+  /**
+   * Allow or Deny for the standing claim from `userId`. Allow makes that user the owner; both clear the claim. False
+   * when there is no such claim (answered already, lapsed, or someone else's).
+   */
+  answerSlackClaim: (userId: string, allow: boolean, now = Date.now()): Promise<boolean> =>
+    serialize(async () => {
+      const current = await load();
+      const pending = liveClaim(current.slack.pendingClaim, now);
+      if (pending === null || pending.userId !== userId || current.slack.ownerUserId !== null) return false;
+      const slack = allow
+        ? { ...current.slack, pendingClaim: null, ownerUserId: pending.userId, ownerTeamId: pending.teamId, ownerName: pending.name, ownerTeamDomain: pending.teamDomain }
+        : { ...current.slack, pendingClaim: null };
+      await persist({ ...current, slack });
+      return true;
     }),
 
   clearRecentSends: (): Promise<number> =>

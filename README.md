@@ -88,8 +88,11 @@ It doesn't need the Chrome extension, pairing or an open browser: the plugin tal
 Setup, once: create a Slack app from the manifest shown in the Slack section (Socket Mode, one message shortcut,
 the `commands` scope only), install it, and paste its two tokens there: the bot token (`xoxb-…`) and an app-level
 token (`xapp-…`, `connections:write`). Tokens stay in the plugin's own settings file and are shown only as previews.
-The first person to use the shortcut is asked to claim it; after that it only works for them. Reset the owner from the
-same section.
+Then claim it: use the shortcut on any message, press **Use as me**, and press **Allow** in the Slack section in Paseo
+(the sidebar item shows a dot while a request waits). A claim from Slack alone never makes an owner, so a colleague
+who finds the shortcut first can't start agents on your machine: you'd see their request and press **Deny**. One
+request waits at a time, for 15 minutes. After that it only works for the owner. Reset the owner from the same
+section.
 
 <details>
 <summary>The Slack app manifest</summary>
