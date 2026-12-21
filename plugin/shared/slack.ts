@@ -169,15 +169,26 @@ function unname(value: string | null): { name: string | null; id: string | null 
   return both ? { name: both[1]!, id: both[2]! } : { name: null, id: value };
 }
 
-export function replyLine(mode: SlackReplyMode, ref: Pick<SlackMessageRef, "channelId" | "threadTs">): string {
-  switch (mode) {
-    case "draft":
-      return `When done, put your answer as a Slack draft in that thread with your Slack user tools (slack_send_message_draft, channel ${ref.channelId}, thread_ts ${ref.threadTs}). Don't send it.`;
-    case "post":
-      return `When done, post your answer in that thread with your Slack user tools (slack_send_message, channel ${ref.channelId}, thread_ts ${ref.threadTs}).`;
-    case "none":
-      return "Don't post in Slack.";
-  }
+const LOOK_IT_UP = "if it isn't loaded, look it up (your tool search, an MCP proxy's search tool, or whatever your instructions say)";
+const SAY_SO = "If you can't post, say so in your final message.";
+
+/**
+ * How the agent answers in the thread. With no setup it names the usual Slack tool and says to look it up, since an
+ * agent may reach Slack through a tool search or a proxy rather than a loaded tool. `postHint` ("How agents post to
+ * Slack" in settings) replaces only that tool hint, for machines that reach Slack some other way.
+ */
+export function replyLine(mode: SlackReplyMode, ref: Pick<SlackMessageRef, "channelId" | "threadTs">, postHint: string | null = null): string {
+  if (mode === "none") return "Don't post in Slack.";
+  const hint = (postHint ?? "").trim();
+  const where = `channel ${ref.channelId}, thread_ts ${ref.threadTs}`;
+  const tool = hint !== ""
+    ? `${hint} (${where})`
+    : mode === "draft"
+      ? `your Slack draft tool (slack_send_message_draft, ${where}); ${LOOK_IT_UP}`
+      : `your Slack send tool (slack_send_message, ${where}); ${LOOK_IT_UP}`;
+  return mode === "draft"
+    ? `When done, put your answer as a Slack draft in that thread with ${tool}. Don't send it. ${SAY_SO}`
+    : `When done, post your answer in that thread with ${tool}. ${SAY_SO}`;
 }
 
 const HEADER = /^\[Sent from Slack — ([A-Z0-9]+)\]$/;
@@ -191,6 +202,8 @@ export function composeSlackPrompt(input: {
   permalink: string | null;
   instruction: string;
   replyMode: SlackReplyMode;
+  /** "How agents post to Slack" from settings; null or blank: the default tool hint. */
+  postHint?: string | null;
 }): string {
   const { ref } = input;
   const lines = [
@@ -203,7 +216,7 @@ export function composeSlackPrompt(input: {
   ];
   if (input.permalink !== null) lines.push(`Permalink: ${input.permalink}`);
   if (ref.files.length > 0) lines.push(`Files: ${ref.files.join(", ")}`);
-  lines.push(`Reply: ${replyLine(input.replyMode, ref)}`);
+  lines.push(`Reply: ${replyLine(input.replyMode, ref, input.postHint ?? null)}`);
   const body = ref.text.trim() === "" ? ["> (no text)"] : ref.text.split("\n").map((line) => (line.trim() === "" ? ">" : `> ${line}`));
   lines.push("Message:", ...body);
   if (ref.textTrimmed) lines.push("(The message was trimmed; read the rest from the permalink.)");
@@ -247,9 +260,10 @@ export function slackProvenance(text: string): SlackProvenance | null {
   const ts = field("Message ts");
   if (ts === null) return null;
   const reply = field("Reply") ?? "";
-  const replyMode: SlackReplyMode | null = /slack_send_message_draft/.test(reply)
+  // By wording first (a custom hint can name any tool), then by the tool names older prompts used.
+  const replyMode: SlackReplyMode | null = /as a Slack draft|slack_send_message_draft/.test(reply)
     ? "draft"
-    : /slack_send_message\b/.test(reply)
+    : /^When done, post your answer|slack_send_message\b/.test(reply)
       ? "post"
       : /^Don't post in Slack/.test(reply)
         ? "none"
@@ -333,6 +347,8 @@ export const SlackConfigSchema = z.object({
   ownerTeamDomain: z.string().nullable(),
   /** The name in the app's manifest ("Send to Paseo · alice"); "" for none. Suggested from git until saved. */
   appName: z.string(),
+  /** "How agents post to Slack"; "" when unset (the default tool hint). */
+  postHint: z.string(),
   /** A claim waiting for Allow or Deny; null when none, or when it lapsed. */
   pendingClaim: SlackClaimSchema.nullable(),
   defaultTarget: z.string(),
@@ -368,6 +384,8 @@ export const updateSlack = defineRpc({
     skipModal: z.boolean().optional(),
     /** True forgets the owner; the next shortcut asks to claim again. */
     resetOwner: z.boolean().optional(),
+    /** "How agents post to Slack"; "" for the default wording. */
+    postHint: z.string().max(300).optional(),
     /** The name in the manifest; "" for none. */
     appName: z.string().max(80).optional(),
     /**

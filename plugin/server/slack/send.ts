@@ -120,7 +120,7 @@ function workspaceLabel(workspace: PaseoWorkspace): string {
 }
 
 export async function sendSlackToPaseo(input: SlackSendInput): Promise<void> {
-  const prompt = composeSlackPrompt({ ref: input.ref, permalink: input.permalink, instruction: input.instruction, replyMode: input.replyMode });
+  const prompt = composeSlackPrompt({ ref: input.ref, permalink: input.permalink, instruction: input.instruction, replyMode: input.replyMode, postHint: (await settings.read()).slack.postHint });
   const title = slackAgentTitle(input.instruction, input.ref.text);
   const current = await settings.read();
   const dryRun = isDryRun();
