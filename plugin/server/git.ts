@@ -296,3 +296,19 @@ export function clearGitCaches(): void {
   remoteCache.clear();
   trunkCache.clear();
 }
+
+/**
+ * The global `git config user.name`, or null. Only used to suggest the name on a person's Slack app; read-only, no
+ * shell, never throws.
+ */
+export async function readGitUserName(): Promise<string | null> {
+  try {
+    const bin = await findGit();
+    if (bin === null) return null;
+    const { stdout } = await runProcess(bin, ["config", "--global", "user.name"], { timeoutMs: 2_000 });
+    const value = stdout.trim();
+    return value === "" ? null : value;
+  } catch {
+    return null;
+  }
+}

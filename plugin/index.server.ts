@@ -38,13 +38,14 @@ import {
   testMachine,
 } from "./server/peers";
 import { requireServerTarget } from "./server/target";
-import { getSlack, liveClaim, updateSlack, slackTokenProblem, type SlackConfig } from "./shared/slack";
+import { appNameFromGitUser, cleanAppName, getSlack, liveClaim, updateSlack, slackTokenProblem, type SlackConfig } from "./shared/slack";
+import { readGitUserName } from "./server/git";
 import { runSlack } from "./server/slack/index";
 import { listSlackAgents, listSlackProjects } from "./server/slack/send";
 import { previewToken, type Settings } from "./server/settings";
 import { withPaseo } from "./server/daemon";
 
-function slackConfig(slack: Settings["slack"]): SlackConfig {
+function slackConfig(slack: Settings["slack"], suggestedName: string | null): SlackConfig {
   return {
     enabled: slack.enabled,
     appTokenPreview: slack.appToken === null ? null : previewToken(slack.appToken),
@@ -54,6 +55,7 @@ function slackConfig(slack: Settings["slack"]): SlackConfig {
     ownerName: slack.ownerName,
     ownerTeamDomain: slack.ownerTeamDomain,
     pendingClaim: slack.ownerUserId === null ? liveClaim(slack.pendingClaim) : null,
+    appName: slack.appName ?? suggestedName ?? "",
     defaultTarget: slack.defaultTarget,
     defaultProjectId: slack.defaultProjectId,
     replyMode: slack.replyMode,
@@ -230,10 +232,11 @@ export default function contribute(server: PluginServerContext) {
       listSlackProjects().catch(() => []),
       withPaseo((paseo) => listSlackAgents(paseo)).catch(() => []),
     ]);
-    return { config: slackConfig(current.slack), connection: slack.connection(), projects, agents };
+    const suggested = current.slack.appName === null ? appNameFromGitUser(await readGitUserName()) : null;
+    return { config: slackConfig(current.slack, suggested), connection: slack.connection(), projects, agents };
   });
 
-  server.handle(updateSlack, async ({ serverId, enabled, appToken, botToken, defaultTarget, defaultProjectId, replyMode, skipModal, resetOwner, answerClaim }) => {
+  server.handle(updateSlack, async ({ serverId, enabled, appToken, botToken, defaultTarget, defaultProjectId, replyMode, skipModal, resetOwner, answerClaim, appName }) => {
     await requireServerTarget(serverId);
     const patch: Partial<Settings["slack"]> = {};
     if (appToken !== undefined) {
@@ -251,6 +254,7 @@ export default function contribute(server: PluginServerContext) {
     if (defaultProjectId !== undefined) patch.defaultProjectId = defaultProjectId;
     if (replyMode !== undefined) patch.replyMode = replyMode;
     if (skipModal !== undefined) patch.skipModal = skipModal;
+    if (appName !== undefined) patch.appName = cleanAppName(appName);
     if (resetOwner === true) {
       patch.ownerUserId = null;
       patch.ownerTeamId = null;
@@ -263,7 +267,8 @@ export default function contribute(server: PluginServerContext) {
     }
     const next = await settings.updateSlack(patch);
     await slack.reconcile();
-    return { config: slackConfig(next.slack), connection: slack.connection() };
+    const suggested = next.slack.appName === null ? appNameFromGitUser(await readGitUserName()) : null;
+    return { config: slackConfig(next.slack, suggested), connection: slack.connection() };
   });
 
   const stopBridge = runBridge();

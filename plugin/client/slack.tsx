@@ -7,7 +7,7 @@ import { Pressable, Switch, Text, TextInput, View } from "react-native";
 import {
   NEW_AGENT_TARGET,
   REPLY_MODE_LABELS,
-  SLACK_MANIFEST_TEXT,
+  slackManifestText,
   SLACK_SETUP_STEPS,
   getSlack,
   slackTokenProblem,
@@ -80,6 +80,7 @@ export function SlackSection<S extends Styles>({ hostId, theme, compact, styles,
   const update = useRpc(updateSlack);
   const [appDraft, setAppDraft] = useState("");
   const [botDraft, setBotDraft] = useState("");
+  const [nameDraft, setNameDraft] = useState<string | null>(null);
   const [showSetup, setShowSetup] = useState<boolean | null>(null);
   const [picking, setPicking] = useState<"project" | "target" | null>(null);
 
@@ -112,9 +113,13 @@ export function SlackSection<S extends Styles>({ hostId, theme, compact, styles,
     ? newLabel
     : agents.find((agent) => agent.id === config.defaultTarget)?.label ?? "An agent that's gone (pick another)";
 
+  const appName = nameDraft ?? config.appName;
+  const manifestText = slackManifestText(appName);
+
   async function onCopyManifest() {
     try {
-      await copyText(SLACK_MANIFEST_TEXT);
+      if (nameDraft !== null && nameDraft !== config.appName) save.mutate({ appName: nameDraft });
+      await copyText(manifestText);
       toast.show("Manifest copied", { variant: "success" });
     } catch {
       toast.error("Copy is unavailable here; select the manifest text instead.");
@@ -198,8 +203,26 @@ export function SlackSection<S extends Styles>({ hostId, theme, compact, styles,
         <View style={{ gap: 12, paddingTop: 4 }}>
           <Step n={1} theme={theme}>
             <Text style={styles.body}>{SLACK_SETUP_STEPS[0]}</Text>
+            <View style={{ gap: 4 }}>
+              <Text style={styles.body}>Name on the app</Text>
+              <View style={[styles.row, { flexWrap: "wrap" }]}>
+                <TextInput
+                  value={appName}
+                  onChangeText={setNameDraft}
+                  placeholder="Your name"
+                  placeholderTextColor={c.foregroundMuted}
+                  autoCorrect={false}
+                  maxLength={40}
+                  style={[styles.input, { flex: 1, minWidth: compact ? 160 : 220 }]}
+                  accessibilityLabel="Name on the Slack app"
+                />
+                <Button label="Save" styles={styles} disabled={nameDraft === null || nameDraft === config.appName || save.isPending}
+                  onPress={() => save.mutate({ appName: nameDraft ?? "" }, { onSuccess: () => setNameDraft(null) })} />
+              </View>
+              <Text style={styles.muted}>Teammates who make their own app see yours in their message menu too, so the name tells them apart.</Text>
+            </View>
             <View style={[styles.tokenBox, { backgroundColor: tint(c.foreground, c) }]}>
-              <Text selectable style={[styles.mono, { fontSize: 11, lineHeight: 16 }]}>{SLACK_MANIFEST_TEXT}</Text>
+              <Text selectable style={[styles.mono, { fontSize: 11, lineHeight: 16 }]}>{manifestText}</Text>
             </View>
             <View style={styles.wrapRow}><Button label="Copy manifest" styles={styles} onPress={() => void onCopyManifest()} /></View>
           </Step>

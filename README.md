@@ -94,8 +94,13 @@ who finds the shortcut first can't start agents on your machine: you'd see their
 request waits at a time, for 15 minutes. After that it only works for the owner. Reset the owner from the same
 section.
 
+**For teammates.** Each person sets up their own Slack app with their own Paseo; there is no shared app. Put your name
+in **Name on the app** in the Slack section: the manifest then names the app and its shortcut after you ("Send to
+Paseo · alice"), because every installed app's shortcut shows in every member's message menu. Anyone else who uses
+yours is told it's private.
+
 <details>
-<summary>The Slack app manifest</summary>
+<summary>The Slack app manifest (without a name; the Slack section fills yours in)</summary>
 
 ```json
 {
