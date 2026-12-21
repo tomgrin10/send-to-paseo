@@ -51,6 +51,8 @@ function slackConfig(slack: Settings["slack"]): SlackConfig {
     botTokenPreview: slack.botToken === null ? null : previewToken(slack.botToken),
     ownerUserId: slack.ownerUserId,
     ownerTeamId: slack.ownerTeamId,
+    ownerName: slack.ownerName,
+    ownerTeamDomain: slack.ownerTeamDomain,
     defaultTarget: slack.defaultTarget,
     defaultProjectId: slack.defaultProjectId,
     replyMode: slack.replyMode,
@@ -249,6 +251,8 @@ export default function contribute(server: PluginServerContext) {
     if (resetOwner === true) {
       patch.ownerUserId = null;
       patch.ownerTeamId = null;
+      patch.ownerName = null;
+      patch.ownerTeamDomain = null;
     }
     const next = await settings.updateSlack(patch);
     await slack.reconcile();

@@ -1,6 +1,6 @@
 import type { PluginHandlerContext } from "@getpaseo/plugin/server";
 import { LABEL_ORIGIN, buildAgentDeepLink } from "../../shared/contracts";
-import { NEW_AGENT_TARGET, composeSlackPrompt, slackAgentTitle } from "../../shared/slack";
+import { NEW_AGENT_TARGET, channelLabel, composeSlackPrompt, slackAgentTitle } from "../../shared/slack";
 import { requireServerId, withPaseo } from "../daemon";
 import { isDryRun } from "../send";
 import { profileProviderId, resolveDefaultMode, resolveDefaultProvider, resolveSelectedProfile } from "../resolve";
@@ -164,7 +164,7 @@ export async function sendSlackToPaseo(input: SlackSendInput): Promise<void> {
   await settings
     .recordSend({
       origin: "slack",
-      prLabel: `Slack ${input.ref.channelId}`,
+      prLabel: `Slack ${channelLabel(input.ref.channelName) ?? input.ref.channelId}`,
       prUrl: input.permalink ?? "",
       workspaceLabel: outcome.workspaceLabel,
       branch: null,
@@ -186,7 +186,7 @@ export async function sendSlackToPaseo(input: SlackSendInput): Promise<void> {
 export async function recordFailedSlackSend(input: SlackSendInput, error: Error): Promise<void> {
   await settings.recordSend({
     origin: "slack",
-    prLabel: `Slack ${input.ref.channelId}`,
+    prLabel: `Slack ${channelLabel(input.ref.channelName) ?? input.ref.channelId}`,
     prUrl: input.permalink ?? "",
     workspaceLabel: input.target === NEW_AGENT_TARGET ? "new agent" : input.target,
     branch: null,

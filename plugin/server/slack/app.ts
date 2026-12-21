@@ -40,7 +40,7 @@ export interface SlackSendInput {
 
 export interface SlackAppDeps {
   readSettings(): Promise<SlackOwnerSettings>;
-  claimOwner(userId: string, teamId: string | null): Promise<string>;
+  claimOwner(userId: string, teamId: string | null, names: { name: string | null; teamDomain: string | null }): Promise<string>;
   /** Null when there is no bot token. */
   api(): SlackApi | null;
   /** The "Send to" choices. Must answer fast: the trigger_id is only good for 3 s. */
@@ -54,8 +54,8 @@ interface Interaction {
   type?: unknown;
   callback_id?: unknown;
   trigger_id?: unknown;
-  user?: { id?: unknown; team_id?: unknown };
-  team?: { id?: unknown };
+  user?: { id?: unknown; team_id?: unknown; name?: unknown; username?: unknown };
+  team?: { id?: unknown; domain?: unknown };
   view?: { id?: unknown; hash?: unknown; callback_id?: unknown; private_metadata?: unknown; state?: unknown };
   actions?: { action_id?: unknown }[];
 }
@@ -124,7 +124,7 @@ export function createSlackApp(deps: SlackAppDeps): (envelope: SlackEnvelope) =>
     const ref = decodeRef(payload.view?.private_metadata);
     if (api === null || userId === null || viewId === null || ref === null) return;
     const teamId = str(payload.user?.team_id) ?? str(payload.team?.id);
-    const owner = await deps.claimOwner(userId, teamId);
+    const owner = await deps.claimOwner(userId, teamId, { name: str(payload.user?.username) ?? str(payload.user?.name), teamDomain: str(payload.team?.domain) ?? ref.teamDomain });
     if (owner !== userId) {
       await api.updateView(viewId, privateView());
       return;

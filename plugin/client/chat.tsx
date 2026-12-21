@@ -123,7 +123,7 @@ function SlackCard({ item, theme, layout }: PluginTimelineItemProps<SlackProvena
           <Icon icon={SLACK_MARK} size={13} color={c.foreground} />
           <Text numberOfLines={1} style={{ flexShrink: 1, color: c.foregroundMuted, fontSize: 12, lineHeight: 17, fontVariant: ["tabular-nums"] }}>
             <Text style={{ color: c.foreground, fontWeight: "600" }}>From Slack</Text>
-            {` · ${card.authorId ?? "unknown author"} in ${card.channelId}`}
+            {` · ${card.authorName ?? card.authorId ?? "someone"} in ${card.channelName ?? card.channelId}`}
           </Text>
           <View style={{ flex: 1 }} />
           {card.permalink === null ? null : <ExternalLink href={card.permalink} accessibilityLabel="Open the message in Slack">

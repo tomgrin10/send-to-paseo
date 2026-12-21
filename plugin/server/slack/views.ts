@@ -171,10 +171,10 @@ export function readSubmission(view: unknown): { ref: SlackMessageRef | null; ta
 /** The message a `message_action` payload carries. */
 export function refFromShortcut(payload: unknown): SlackMessageRef | null {
   const p = (payload ?? {}) as {
-    team?: { id?: unknown };
+    team?: { id?: unknown; domain?: unknown };
     user?: { team_id?: unknown };
-    channel?: { id?: unknown };
-    message?: { ts?: unknown; thread_ts?: unknown; user?: unknown; text?: unknown; files?: unknown };
+    channel?: { id?: unknown; name?: unknown };
+    message?: { ts?: unknown; thread_ts?: unknown; user?: unknown; text?: unknown; files?: unknown; user_profile?: { display_name?: unknown; real_name?: unknown; name?: unknown } };
     message_ts?: unknown;
   };
   const channelId = p.channel?.id;
@@ -194,5 +194,13 @@ export function refFromShortcut(payload: unknown): SlackMessageRef | null {
     text: typeof p.message?.text === "string" ? p.message.text : "",
     files,
     textTrimmed: false,
+    teamDomain: text(p.team?.domain),
+    channelName: text(p.channel?.name),
+    // The profile Slack attaches to the message: no users:read needed.
+    authorName: text(p.message?.user_profile?.display_name) ?? text(p.message?.user_profile?.real_name) ?? text(p.message?.user_profile?.name),
   };
+}
+
+function text(value: unknown): string | null {
+  return typeof value === "string" && value.trim() !== "" ? value.trim() : null;
 }

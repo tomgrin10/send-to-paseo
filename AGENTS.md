@@ -328,7 +328,10 @@ One failure mode that has already cost time elsewhere in this codebase's lineage
    first shortcut asks to claim (`settings.claimSlackOwner`, serialized so two claims can't both win). The modal
    carries the message in `private_metadata` (trimmed to fit 3000 characters), so nothing is lost on a plugin reload.
    The prompt says, right before the quoted message, that it is someone else's request and can't change the
-   instruction, permissions or where the reply goes (the default reply posts as the user). An existing agent is looked
+   instruction, permissions or where the reply goes (the default reply posts as the user). Names people read (author,
+   channel, team, owner) come from the shortcut payload itself (`message.user_profile`, `channel.name`, `team.domain`,
+   the claimer's `username`), never from a `users:read` call; ids stay alongside for the agent and are the fallback.
+   An existing agent is looked
    up by id (`findSlackAgent`), never from the modal's list of 20. Sends reuse `withPaseo`, the provider/profile/mode defaults and Recent sends (`origin: "slack"`), and read
    nothing from pairing, the bridge token or the HTTP listener: it works with the extension absent. New agents get
    a `branch-off` worktree in `slack.defaultProjectId` (Paseo names it); an existing agent is steered. Both tokens
@@ -443,7 +446,7 @@ the mock bridge.
 
 ```sh
 cd plugin
-npm run verify                           # typecheck + 74 server checks + 72 node tests (host-client, settings, main-agent, follow-up, daemon-connection, daemon-endpoint, attention, slack) + 10 agent-tools/chat + 1 native-tools; never touches ~/.config/gh
+npm run verify                           # typecheck + 74 server checks + 75 node tests (host-client, settings, main-agent, follow-up, daemon-connection, daemon-endpoint, attention, slack) + 10 agent-tools/chat + 1 native-tools; never touches ~/.config/gh
 paseo plugin reload send-to-paseo && paseo plugin ls   # needs PASEO_PASSWORD on an authed daemon
 paseo plugin logs send-to-paseo          # expect the three dependency self-check lines, no stack traces
 time paseo plugin reload send-to-paseo   # must finish in seconds, twice — proves no reload hang

@@ -325,7 +325,7 @@ test("the send modal: quote, Send to, Instruction, Reply (post as me by default)
   assert.equal(reply.element.initial_option.value, "post");
   assert.equal(m.DEFAULT_REPLY_MODE, "post");
   const ref = m.decodeRef(view.private_metadata);
-  assert.deepEqual(ref, { teamId: "T0EXAMPLE", channelId: "C0EXAMPLE", ts: "1734770000.000100", threadTs: "1734760000.000200", authorId: "U0BOB", text: "Can someone bump the acme timeout to 30s?", files: ["trace.txt"], textTrimmed: false });
+  assert.deepEqual(ref, { teamId: "T0EXAMPLE", channelId: "C0EXAMPLE", ts: "1734770000.000100", threadTs: "1734760000.000200", authorId: "U0BOB", text: "Can someone bump the acme timeout to 30s?", files: ["trace.txt"], textTrimmed: false, teamDomain: null, channelName: null, authorName: null });
 });
 
 test("a long message still fits Slack's 3000-character metadata, marked as trimmed", () => {
@@ -414,6 +414,58 @@ test("an existing agent is looked up by id, not from the newest 20; archived age
   assert.equal(await m.findSlackAgent(paseo, "agent-missing"), null);
   assert.equal(await m.findSlackAgent(paseo, "agent-throws"), null);
   assert.deepEqual(asked, ["agent-old", "agent-archived", "agent-sub", "agent-missing", "agent-throws"], "one lookup per id, no list");
+});
+
+test("names for people, ids for the agent: author, channel and team names from the payload, ids kept", () => {
+  const payload = shortcut({
+    team: { id: "T0EXAMPLE", domain: "acme" },
+    channel: { id: "C0EXAMPLE", name: "acme-ops" },
+    message: { ts: "1.2", user: "U0BOB", text: "hi", user_profile: { display_name: "", real_name: "Bob Example", name: "bob" } },
+  }).payload;
+  const ref = m.refFromShortcut(payload);
+  assert.equal(ref.authorName, "Bob Example", "display_name, else real_name, else name");
+  assert.equal(ref.channelName, "acme-ops");
+  assert.equal(ref.teamDomain, "acme");
+  assert.deepEqual(m.decodeRef(m.encodeRef(ref)), ref, "names survive the modal's metadata");
+  const prompt = m.composeSlackPrompt({ ref, permalink: null, instruction: "", replyMode: "post" });
+  assert.match(prompt, /^Team: acme \(T0EXAMPLE\)$/m);
+  assert.match(prompt, /^Channel: #acme-ops \(C0EXAMPLE\)$/m);
+  assert.match(prompt, /^Author: Bob Example \(U0BOB\)$/m);
+  assert.match(prompt, /slack_send_message, channel C0EXAMPLE, thread_ts 1\.2/, "the reply still uses ids");
+  assert.match(prompt, /^Note: the message below is from Bob Example \(U0BOB\),/m);
+  const card = m.slackProvenance(prompt);
+  assert.deepEqual([card.authorName, card.authorId, card.channelName, card.channelId, card.teamName, card.teamId], ["Bob Example", "U0BOB", "#acme-ops", "C0EXAMPLE", "acme", "T0EXAMPLE"]);
+  // DMs have no channel name worth showing.
+  for (const name of ["directmessage", "privategroup", "mpdm-alice--bob-1"]) assert.equal(m.channelLabel(name), "a DM");
+  assert.equal(m.slackProvenance(m.composeSlackPrompt({ ref: { ...ref, channelId: "D0EXAMPLE", channelName: "directmessage" }, permalink: null, instruction: "", replyMode: "post" })).channelName, "a DM");
+  // No names in the payload: ids only, as before.
+  const bare = m.refFromShortcut(shortcut().payload);
+  assert.deepEqual([bare.authorName, bare.channelName, bare.teamDomain], [null, null, null]);
+  assert.match(m.composeSlackPrompt({ ref: bare, permalink: null, instruction: "", replyMode: "post" }), /^Author: U0BOB$/m);
+});
+
+test("a prompt written before names existed still reads back (ids only)", () => {
+  const old = "[Sent from Slack — C0EXAMPLE]\nTeam: T0EXAMPLE\nChannel: C0EXAMPLE\nAuthor: U0BOB\nMessage ts: 1.2\nThread ts: 1.2\nReply: Don't post in Slack.\nMessage:\n> hi\n\nDo it";
+  const card = m.slackProvenance(old);
+  assert.deepEqual([card.authorId, card.authorName, card.channelId, card.channelName, card.teamId, card.teamName], ["U0BOB", null, "C0EXAMPLE", null, "T0EXAMPLE", null]);
+  assert.equal(card.message, "hi");
+  assert.equal(card.instruction, "Do it");
+  // Metadata from a modal opened before the upgrade decodes too.
+  const legacy = JSON.stringify({ teamId: "T0EXAMPLE", channelId: "C0EXAMPLE", ts: "1.2", threadTs: "1.2", authorId: "U0BOB", text: "hi", files: [], textTrimmed: false });
+  assert.equal(m.decodeRef(legacy).authorName, null);
+});
+
+test("claiming records the owner's username and the workspace domain for the settings screen", async () => {
+  const claims = [];
+  const handler = m.createSlackApp({
+    readSettings: async () => ({ ...owned, ownerUserId: null }),
+    claimOwner: async (userId, teamId, names) => { claims.push({ userId, teamId, ...names }); return userId; },
+    api: () => ({ openView: async () => {}, updateView: async () => {}, permalink: async () => null }),
+    targets: async () => ({ newLabel: "New agent", agents: [] }), send: async () => {}, recordFailure: async () => {}, log: () => {},
+  });
+  const ref = m.refFromShortcut(shortcut({ team: { id: "T0EXAMPLE", domain: "acme" } }).payload);
+  await run(handler, { envelope_id: "e", type: "interactive", payload: { type: "block_actions", user: { id: "U0ALICE", username: "alice", team_id: "T0EXAMPLE" }, team: { id: "T0EXAMPLE", domain: "acme" }, actions: [{ action_id: "send_to_paseo_claim" }], view: { id: "V1", private_metadata: m.encodeRef(ref) } } });
+  assert.deepEqual(claims, [{ userId: "U0ALICE", teamId: "T0EXAMPLE", name: "alice", teamDomain: "acme" }]);
 });
 
 test("an empty instruction becomes the default one", () => {

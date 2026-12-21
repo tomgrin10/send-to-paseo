@@ -211,10 +211,10 @@ export function SlackSection<S extends Styles>({ hostId, theme, compact, styles,
       <View style={{ ...styles.row, borderTopWidth: 1, borderTopColor: c.border, paddingTop: 10, flexWrap: "wrap" }}>
         <View style={{ flex: 1, gap: 2, minWidth: 176 }}>
           <Text style={styles.body}>Owner</Text>
-          <Text style={config.ownerUserId === null ? styles.muted : styles.mono}>
+          <Text style={config.ownerUserId === null ? styles.muted : config.ownerName === null ? styles.mono : styles.muted}>
             {config.ownerUserId === null
               ? "Nobody yet. The first person to use the shortcut is asked to claim it; anyone else is told it's private."
-              : `${config.ownerUserId}${config.ownerTeamId === null ? "" : ` in ${config.ownerTeamId}`}`}
+              : `${config.ownerName ?? config.ownerUserId}${(config.ownerTeamDomain ?? config.ownerTeamId) === null ? "" : ` in ${config.ownerTeamDomain ?? config.ownerTeamId}`}`}
           </Text>
         </View>
         {config.ownerUserId === null ? null : <Button label="Reset owner" styles={styles} onPress={() => save.mutate({ resetOwner: true })} />}

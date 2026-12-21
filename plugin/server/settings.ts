@@ -32,6 +32,9 @@ const SlackSettingsSchema = z.object({
   /** The only Slack user whose shortcut sends; null until someone claims it. */
   ownerUserId: z.string().nullable().default(null),
   ownerTeamId: z.string().nullable().default(null),
+  /** For people to read: the owner's Slack username and the workspace's domain, when Slack sent them. */
+  ownerName: z.string().nullable().default(null),
+  ownerTeamDomain: z.string().nullable().default(null),
   /** `new` (a new agent in `defaultProjectId`) or an agent id. */
   defaultTarget: z.string().default(NEW_AGENT_TARGET),
   defaultProjectId: z.string().nullable().default(null),
@@ -274,11 +277,11 @@ export const settings = {
    * Claims the shortcut for `userId` only while nobody owns it; returns the owner afterwards. Serialized, so two
    * people pressing Claim at once can't both win.
    */
-  claimSlackOwner: (userId: string, teamId: string | null): Promise<string> =>
+  claimSlackOwner: (userId: string, teamId: string | null, names: { name: string | null; teamDomain: string | null } = { name: null, teamDomain: null }): Promise<string> =>
     serialize(async () => {
       const current = await load();
       if (current.slack.ownerUserId !== null) return current.slack.ownerUserId;
-      await persist({ ...current, slack: { ...current.slack, ownerUserId: userId, ownerTeamId: teamId } });
+      await persist({ ...current, slack: { ...current.slack, ownerUserId: userId, ownerTeamId: teamId, ownerName: names.name, ownerTeamDomain: names.teamDomain } });
       return userId;
     }),
 
