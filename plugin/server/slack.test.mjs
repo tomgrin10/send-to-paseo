@@ -412,7 +412,8 @@ test("the target list falls back to New agent when Paseo is slow, so the trigger
   const handler = m.createSlackApp({
     readSettings: async () => owned, claimOwner: async () => "U0ALICE",
     api: () => ({ openView: async (t, v) => views.push(v), updateView: async () => {}, permalink: async () => null }),
-    targets: () => new Promise(() => {}), send: async () => {}, recordFailure: async () => {}, log: () => {},
+    // Slow, not hung: a ref'd timer keeps the event loop alive while the unref'd fallback fires.
+    targets: () => new Promise((r) => setTimeout(() => r({ newLabel: "late", agents: [] }), 3e3)), send: async () => {}, recordFailure: async () => {}, log: () => {},
   });
   const started = Date.now();
   await run(handler, shortcut());
