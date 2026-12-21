@@ -2,7 +2,7 @@
 
 ## 2026-12-21 — Slack message shortcut
 
-`npm run verify` passed: typecheck, 74 server checks, 70 node tests (24 of them `server/slack.test.mjs`), 10
+`npm run verify` passed: typecheck, 74 server checks, 72 node tests (26 of them `server/slack.test.mjs`), 10
 agent-tools/chat, 1 native-tools and the summary/display feeds. The Slack tests use a fake WebSocket and a fake
 `fetch` (ack before work, `response_action: "clear"`, `disconnect` and drop reconnects with the 1…60 s backoff, a
 rejected token, stop, owner lock, modal shape, 3000-character metadata, submission metadata and reply lines per mode,

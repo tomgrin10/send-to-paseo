@@ -48,13 +48,36 @@ export async function listSlackAgents(paseo: PaseoApi): Promise<{ id: string; la
     page: { limit: 100 },
   });
   return result.entries
-    .filter((entry) => entry.agent.archivedAt == null && !(entry.agent.labels[PARENT_AGENT_LABEL] ?? "").trim())
+    .filter((entry) => eligible(entry.agent))
     .slice(0, AGENT_OPTIONS)
-    .map((entry) => {
-      const title = entry.agent.title?.trim() || `Agent ${entry.agent.id.slice(0, 7)}`;
-      const where = entry.project.workspaceName ?? entry.project.projectName;
-      return { id: entry.agent.id, label: where ? `${title} · ${where}` : title };
-    });
+    .map((entry) => ({ id: entry.agent.id, label: agentLabel(entry.agent, entry.project) }));
+}
+
+type AgentSnapshot = { id: string; title?: string | null; archivedAt?: string | null; labels: Record<string, string> };
+type ProjectSnapshot = { workspaceName?: string | null; projectName: string } | null;
+
+/** Root and not archived: the only agents a Slack message may go to. */
+function eligible(agent: AgentSnapshot): boolean {
+  return agent.archivedAt == null && !(agent.labels[PARENT_AGENT_LABEL] ?? "").trim();
+}
+
+function agentLabel(agent: AgentSnapshot, project: ProjectSnapshot): string {
+  const title = agent.title?.trim() || `Agent ${agent.id.slice(0, 7)}`;
+  const where = project?.workspaceName ?? project?.projectName;
+  return where ? `${title} · ${where}` : title;
+}
+
+/**
+ * The agent the modal named, looked up by id: it may have left the newest 20 since the modal opened. Still only a
+ * root agent that isn't archived; anything else is "gone".
+ */
+export async function findSlackAgent(
+  paseo: { agents: { ref(id: string): { refresh(): Promise<{ agent: AgentSnapshot; project: ProjectSnapshot } | null> } } },
+  agentId: string,
+): Promise<{ id: string; label: string } | null> {
+  const found = await paseo.agents.ref(agentId).refresh().catch(() => null);
+  if (found === null || found.agent.id !== agentId || !eligible(found.agent)) return null;
+  return { id: found.agent.id, label: agentLabel(found.agent, found.project) };
 }
 
 /** The modal's "Send to" choices. */
@@ -106,9 +129,8 @@ export async function sendSlackToPaseo(input: SlackSendInput): Promise<void> {
   const outcome = await withPaseo(async (paseo, sendMessage) => {
     const serverId = await requireServerId();
     if (input.target !== NEW_AGENT_TARGET) {
-      const agents = await listSlackAgents(paseo);
-      const agent = agents.find((entry) => entry.id === input.target);
-      if (agent === undefined) throw new Error("That agent is archived or gone. Pick another one.");
+      const agent = await findSlackAgent(paseo as never, input.target);
+      if (agent === null) throw new Error("That agent is archived or gone. Pick another one.");
       if (!dryRun) {
         if (sendMessage) await sendMessage(agent.id, prompt, { activeTurnBehavior: "steer" });
         else await paseo.agents.ref(agent.id).send(prompt, { activeTurnBehavior: "steer" } as never);
