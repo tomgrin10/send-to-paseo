@@ -69,6 +69,71 @@ on the confirmation, then revoke that permission or turn off browser access in e
 → **Follow Up**. This controls the PR setting, including later pushes.
 See the [integration and security contract](docs/follow-up-integration.md).
 
+## Send a Slack message to Paseo
+
+Turn it on under **Send to Paseo → Slack** (it's off by default). Then, on any Slack message, open the message's
+**⋯** menu (long-press on a phone) and choose **Send to Paseo**. A Slack modal asks where to send it (a new agent in
+your default project, or one of your recent agents), an optional instruction, and how to reply:
+
+- **Post the reply as me** (the default): the agent answers in that thread with your own Slack tools.
+- **Draft a reply in the thread (I send it)**: the agent leaves a draft for you to send.
+- **Don't reply in Slack.**
+
+The agent gets the message, its author, channel, thread and permalink, so it knows where to answer. **Skip the modal**
+makes it one click: the shortcut sends straight to your defaults.
+
+It doesn't need the Chrome extension, pairing or an open browser: the plugin talks to Slack itself over Socket Mode
+(no public URL), so it works from the Slack desktop app alone.
+
+Setup, once: create a Slack app from the manifest shown in the Slack section (Socket Mode, one message shortcut,
+the `commands` scope only), install it, and paste its two tokens there: the bot token (`xoxb-…`) and an app-level
+token (`xapp-…`, `connections:write`). Tokens stay in the plugin's own settings file and are shown only as previews.
+The first person to use the shortcut is asked to claim it; after that it only works for them. Reset the owner from the
+same section.
+
+<details>
+<summary>The Slack app manifest</summary>
+
+```json
+{
+  "display_information": {
+    "name": "Send to Paseo",
+    "description": "Send a Slack message to a Paseo agent."
+  },
+  "features": {
+    "bot_user": {
+      "display_name": "Send to Paseo",
+      "always_online": false
+    },
+    "shortcuts": [
+      {
+        "name": "Send to Paseo",
+        "type": "message",
+        "callback_id": "send_to_paseo",
+        "description": "Send this message to a Paseo agent"
+      }
+    ]
+  },
+  "oauth_config": {
+    "scopes": {
+      "bot": [
+        "commands"
+      ]
+    }
+  },
+  "settings": {
+    "interactivity": {
+      "is_enabled": true
+    },
+    "org_deploy_enabled": false,
+    "socket_mode_enabled": true,
+    "token_rotation_enabled": false
+  }
+}
+```
+
+</details>
+
 ## Add another Paseo machine
 
 Configure the other computer as a host in Paseo and install the plugin there, then:
@@ -107,7 +172,8 @@ it off for one agent.
 ## Privacy and security
 
 No ads, analytics, or telemetry. Requests go to the Paseo bridges you configure. Pairing tokens
-stay in Chrome extension storage and are never exposed to the PR page's JavaScript.
+stay in Chrome extension storage and are never exposed to the PR page's JavaScript. With Slack turned on, the plugin
+also talks to `slack.com` with the tokens you gave it, and only for the shortcut.
 
 The plugin runs locally and can start agents on your machine. See the
 [privacy policy](PRIVACY.md) and [security model](plugin/README.md#security-model) for details.

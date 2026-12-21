@@ -9,7 +9,7 @@ import { PLUGIN_VERSION } from "../shared/contracts.ts";
 const require = createRequire(import.meta.url);
 const stubs = {
   react: 'export const useMemo = f => f(); export const useState = v => [v, () => {}];',
-  "react-native": 'export const Platform = { OS: "web" }; export const ScrollView = "ScrollView", Text = "Text", View = "View", Pressable = "Pressable", TextInput = "TextInput";',
+  "react-native": 'export const Platform = { OS: "web" }; export const ScrollView = "ScrollView", Text = "Text", View = "View", Pressable = "Pressable", TextInput = "TextInput", Switch = "Switch";',
   "@getpaseo/plugin/client": 'export const useHosts = () => []; export const useRpc = () => () => {}; export const getPaseoClient = () => {};',
   "@getpaseo/plugin/client/react-native": 'export const copyText = () => {}; export const useToast = () => ({});',
   "@getpaseo/plugin/client/ui": 'export const Icon = () => null; export const ExternalLink = () => null;',

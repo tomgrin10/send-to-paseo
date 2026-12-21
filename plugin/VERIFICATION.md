@@ -1,5 +1,20 @@
 # Verification log — `send-to-paseo` plugin
 
+## 2026-12-21 — Slack message shortcut
+
+`npm run verify` passed: typecheck, 74 server checks, 75 node tests (29 of them `server/slack.test.mjs`), 10
+agent-tools/chat, 1 native-tools and the summary/display feeds. The Slack tests use a fake WebSocket and a fake
+`fetch` (ack before work, `response_action: "clear"`, `disconnect` and drop reconnects with the 1…60 s backoff, a
+rejected token, stop, owner lock, modal shape, 3000-character metadata, submission metadata and reply lines per mode,
+skip-the-modal, a failed send, a slow target list, off by default, no pairing needed) and one run of Node's own
+WebSocket against a local Socket Mode stand-in. Two deliberate mutations (no owner check for a stranger, a shorter
+first backoff) each failed their test and were restored.
+
+`node scripts/check-daemon-listen.mjs host-port` on an isolated Paseo 0.15.4 daemon: pass (the plugin with the Slack
+code compiled, started and answered an authenticated ping). Not tested: a live Slack workspace (none in CI by rule)
+and a live `branch-off` workspace create for a Slack send; the worktree request is the shape Paseo's own server
+accepts (`action: "branch-off"` with no slug: Paseo names the worktree), read from its source, not run.
+
 ## 2026-12-02 — daemon on a UNIX socket (and every other listen form)
 
 `node scripts/check-daemon-listen.mjs` on an isolated Paseo 0.18.1 daemon per `daemon.listen` form, no

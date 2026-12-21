@@ -34,6 +34,7 @@ import {
   type ProviderOption,
 } from "../shared/contracts";
 import { Overview } from "./overview";
+import { SlackSection } from "./slack";
 import { raised } from "./theme";
 import { checkHostAccess, organizeDiscoveredHosts, type DiscoveredHostRow } from "./hosts";
 
@@ -1187,6 +1188,8 @@ export function SendToPaseoSettings({ theme, host, layout, navigation }: PluginS
       </View>
         </>
       ) : null}
+
+      <SlackSection hostId={host.id} theme={theme} compact={layout.compact} styles={styles} Button={Button} Choice={Choice} />
 
       <Text selectable style={styles.muted}>Send to Paseo {PLUGIN_VERSION}</Text>
     </ScrollView>

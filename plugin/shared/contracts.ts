@@ -477,6 +477,8 @@ export const RecentSendSchema = z.object({
    * parse regenerates settings.json and with it the pairing token).
    */
   dispatch: AgentDispatchSchema.optional(),
+  /** Additive: where the send came from. Absent means a pull request (every row written before Slack existed). */
+  origin: z.enum(["pr", "slack"]).optional(),
 });
 export type RecentSend = z.infer<typeof RecentSendSchema>;
 

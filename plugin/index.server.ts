@@ -38,6 +38,27 @@ import {
   testMachine,
 } from "./server/peers";
 import { requireServerTarget } from "./server/target";
+import { getSlack, updateSlack, slackTokenProblem, type SlackConfig } from "./shared/slack";
+import { runSlack } from "./server/slack/index";
+import { listSlackAgents, listSlackProjects } from "./server/slack/send";
+import { previewToken, type Settings } from "./server/settings";
+import { withPaseo } from "./server/daemon";
+
+function slackConfig(slack: Settings["slack"]): SlackConfig {
+  return {
+    enabled: slack.enabled,
+    appTokenPreview: slack.appToken === null ? null : previewToken(slack.appToken),
+    botTokenPreview: slack.botToken === null ? null : previewToken(slack.botToken),
+    ownerUserId: slack.ownerUserId,
+    ownerTeamId: slack.ownerTeamId,
+    ownerName: slack.ownerName,
+    ownerTeamDomain: slack.ownerTeamDomain,
+    defaultTarget: slack.defaultTarget,
+    defaultProjectId: slack.defaultProjectId,
+    replyMode: slack.replyMode,
+    skipModal: slack.skipModal,
+  };
+}
 
 export default function contribute(server: PluginServerContext) {
   // The sidebar row's summary, pushed on Paseo 0.16+ whenever the bridge state, a save (pairing, a send) or Follow-up's
@@ -194,6 +215,50 @@ export default function contribute(server: PluginServerContext) {
     return enableMachinePrivateAccess();
   });
 
+  // The Slack shortcut: off by default, independent of the bridge and of pairing.
+  const slack = runSlack();
+  void slack.reconcile().catch((error: unknown) => console.error("[send-to-paseo] Slack didn't start", String(error)));
+
+  server.handle(getSlack, async ({ serverId }) => {
+    await requireServerTarget(serverId);
+    const current = await settings.read();
+    // Best-effort lists for the pickers: an unreachable daemon leaves them empty, never fails the screen.
+    const [projects, agents] = await Promise.all([
+      listSlackProjects().catch(() => []),
+      withPaseo((paseo) => listSlackAgents(paseo)).catch(() => []),
+    ]);
+    return { config: slackConfig(current.slack), connection: slack.connection(), projects, agents };
+  });
+
+  server.handle(updateSlack, async ({ serverId, enabled, appToken, botToken, defaultTarget, defaultProjectId, replyMode, skipModal, resetOwner }) => {
+    await requireServerTarget(serverId);
+    const patch: Partial<Settings["slack"]> = {};
+    if (appToken !== undefined) {
+      const problem = slackTokenProblem("app", appToken);
+      if (problem !== null) throw new Error(problem);
+      patch.appToken = appToken.trim() === "" ? null : appToken.trim();
+    }
+    if (botToken !== undefined) {
+      const problem = slackTokenProblem("bot", botToken);
+      if (problem !== null) throw new Error(problem);
+      patch.botToken = botToken.trim() === "" ? null : botToken.trim();
+    }
+    if (enabled !== undefined) patch.enabled = enabled;
+    if (defaultTarget !== undefined) patch.defaultTarget = defaultTarget;
+    if (defaultProjectId !== undefined) patch.defaultProjectId = defaultProjectId;
+    if (replyMode !== undefined) patch.replyMode = replyMode;
+    if (skipModal !== undefined) patch.skipModal = skipModal;
+    if (resetOwner === true) {
+      patch.ownerUserId = null;
+      patch.ownerTeamId = null;
+      patch.ownerName = null;
+      patch.ownerTeamDomain = null;
+    }
+    const next = await settings.updateSlack(patch);
+    await slack.reconcile();
+    return { config: slackConfig(next.slack), connection: slack.connection() };
+  });
+
   const stopBridge = runBridge();
   // Connect now, not on the first popover: the click path never pays for a daemon connect (warm-daemon-connection).
   warmDaemon();
@@ -204,6 +269,7 @@ export default function contribute(server: PluginServerContext) {
     attention.stop();
     stopDisplayFeed();
     removeTools();
+    slack.stop();
     await stopBridge();
     await closeDaemon();
   };

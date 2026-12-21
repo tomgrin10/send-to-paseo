@@ -123,7 +123,7 @@ function SendRow({ send, first, colors, compact, onOpen }: { send: RecentSend; f
   const body = (hovered: boolean) => (
     <View style={{ flexDirection: "row", gap: 12, paddingHorizontal: compact ? 12 : 16, paddingVertical: 12, borderTopWidth: first ? 0 : 1, borderTopColor: colors.border, backgroundColor: hovered ? colors.surface2 : "transparent" }}>
       <View style={{ paddingTop: 2 }}>
-        <Icon name={failed ? "TriangleAlert" : send.workspaceCreated ? "GitBranchPlus" : "GitPullRequest"} size={15} color={failed ? colors.statusDanger : colors.foregroundMuted} />
+        <Icon name={failed ? "TriangleAlert" : send.origin === "slack" ? "MessageSquare" : send.workspaceCreated ? "GitBranchPlus" : "GitPullRequest"} size={15} color={failed ? colors.statusDanger : colors.foregroundMuted} />
       </View>
       <View style={{ flex: 1, gap: 3 }}>
         <View style={{ flexDirection: "row", alignItems: "baseline", gap: 8 }}>

@@ -9,6 +9,7 @@ import {
   RecentSendSchema,
   type RecentSend,
 } from "../shared/contracts";
+import { DEFAULT_REPLY_MODE, NEW_AGENT_TARGET, SlackReplyModeSchema } from "../shared/slack";
 
 /**
  * The bridge's own state: the pairing token, the port, the default provider
@@ -18,6 +19,33 @@ import {
  * `0600` inside a `0700` directory and is never logged, echoed into an error,
  * or included in a status payload. Only the explicit reveal RPC returns it.
  */
+
+/**
+ * The Slack shortcut (`server/slack/`). Every field defaults, and the block itself defaults, so a settings.json from
+ * before it existed still validates (a failed parse would regenerate the file and rotate the pairing token).
+ * The two tokens are treated exactly like `token`: 0600, never logged, never returned (previews only).
+ */
+const SlackSettingsSchema = z.object({
+  enabled: z.boolean().default(false),
+  appToken: z.string().nullable().default(null),
+  botToken: z.string().nullable().default(null),
+  /** The only Slack user whose shortcut sends; null until someone claims it. */
+  ownerUserId: z.string().nullable().default(null),
+  ownerTeamId: z.string().nullable().default(null),
+  /** For people to read: the owner's Slack username and the workspace's domain, when Slack sent them. */
+  ownerName: z.string().nullable().default(null),
+  ownerTeamDomain: z.string().nullable().default(null),
+  /** `new` (a new agent in `defaultProjectId`) or an agent id. */
+  defaultTarget: z.string().default(NEW_AGENT_TARGET),
+  defaultProjectId: z.string().nullable().default(null),
+  replyMode: SlackReplyModeSchema.default(DEFAULT_REPLY_MODE),
+  skipModal: z.boolean().default(false),
+});
+export type SlackSettings = z.infer<typeof SlackSettingsSchema>;
+
+export function slackDefaults(): SlackSettings {
+  return SlackSettingsSchema.parse({});
+}
 
 const SettingsSchema = z.object({
   version: z.literal(1),
@@ -98,6 +126,7 @@ const SettingsSchema = z.object({
       }),
     )
     .default([]),
+  slack: SlackSettingsSchema.default(() => slackDefaults()),
 });
 
 export type Settings = z.infer<typeof SettingsSchema>;
@@ -131,6 +160,7 @@ function defaults(): Settings {
     externalBridgeUrl: null,
     daemonPassword: null,
     additionalMachines: [],
+    slack: slackDefaults(),
   };
 }
 
@@ -232,6 +262,27 @@ export const settings = {
       const row: RecentSend = { id: randomUUID(), at: new Date().toISOString(), ...entry };
       const recentSends = [row, ...current.recentSends].slice(0, RECENT_LIMIT);
       await persist({ ...current, recentSends });
+    }),
+
+  /** Patches the Slack block only; the caller decides what changed. */
+  updateSlack: (patch: Partial<SlackSettings>): Promise<Settings> =>
+    serialize(async () => {
+      const current = await load();
+      const next: Settings = { ...current, slack: { ...current.slack, ...patch } };
+      await persist(next);
+      return next;
+    }),
+
+  /**
+   * Claims the shortcut for `userId` only while nobody owns it; returns the owner afterwards. Serialized, so two
+   * people pressing Claim at once can't both win.
+   */
+  claimSlackOwner: (userId: string, teamId: string | null, names: { name: string | null; teamDomain: string | null } = { name: null, teamDomain: null }): Promise<string> =>
+    serialize(async () => {
+      const current = await load();
+      if (current.slack.ownerUserId !== null) return current.slack.ownerUserId;
+      await persist({ ...current, slack: { ...current.slack, ownerUserId: userId, ownerTeamId: teamId, ownerName: names.name, ownerTeamDomain: names.teamDomain } });
+      return userId;
     }),
 
   clearRecentSends: (): Promise<number> =>
