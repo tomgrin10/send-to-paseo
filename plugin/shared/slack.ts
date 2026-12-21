@@ -1,0 +1,266 @@
+import { defineRpc } from "@getpaseo/plugin";
+import { z } from "zod";
+
+/**
+ * Send a Slack message to Paseo: a Slack message shortcut, over Socket Mode, opens a modal and starts or messages an
+ * agent with the message and its Slack metadata. Plugin-internal: nothing here touches CONTRACT.md or the extension.
+ *
+ * Pure values only, safe in both runtimes: the manifest the settings screen shows, the reply modes, the prompt the
+ * agent receives and the parser that turns that prompt back into the "From Slack" card in chat.
+ */
+
+export const SLACK_CALLBACK_ID = "send_to_paseo";
+
+export const SlackReplyModeSchema = z.enum(["draft", "post", "none"]);
+export type SlackReplyMode = z.infer<typeof SlackReplyModeSchema>;
+
+/**
+ * The agent posts its answer in the thread as the user, through the user's own Slack tools. Settings and the modal
+ * both read this one line; the modal still offers a draft or no reply per send.
+ */
+export const DEFAULT_REPLY_MODE: SlackReplyMode = "post";
+
+/** In the order the modal and the settings screen list them. */
+export const REPLY_MODE_LABELS: Record<SlackReplyMode, string> = {
+  post: "Post the reply as me",
+  draft: "Draft a reply in the thread (I send it)",
+  none: "Don't reply in Slack",
+};
+
+export const DEFAULT_INSTRUCTION = "Do what's asked and reply in the thread";
+
+/** The modal's "New agent" choice; any other value is an agent id. */
+export const NEW_AGENT_TARGET = "new";
+
+/**
+ * The Slack app manifest the user pastes into api.slack.com ("From a manifest"). Generic on purpose: no ids, no
+ * workspace names. Socket Mode means Slack never needs a public URL for this machine.
+ */
+export const SLACK_MANIFEST = {
+  display_information: {
+    name: "Send to Paseo",
+    description: "Send a Slack message to a Paseo agent.",
+  },
+  features: {
+    bot_user: { display_name: "Send to Paseo", always_online: false },
+    shortcuts: [
+      {
+        name: "Send to Paseo",
+        type: "message",
+        callback_id: SLACK_CALLBACK_ID,
+        description: "Send this message to a Paseo agent",
+      },
+    ],
+  },
+  oauth_config: { scopes: { bot: ["commands"] } },
+  settings: {
+    interactivity: { is_enabled: true },
+    org_deploy_enabled: false,
+    socket_mode_enabled: true,
+    token_rotation_enabled: false,
+  },
+} as const;
+
+export const SLACK_MANIFEST_TEXT = JSON.stringify(SLACK_MANIFEST, null, 2);
+
+export const SLACK_SETUP_STEPS = [
+  "Create a Slack app at api.slack.com/apps: From a manifest, pick your workspace, paste the manifest below.",
+  "Install it to the workspace, then copy the Bot User OAuth Token (xoxb-…) from OAuth & Permissions.",
+  "Under Basic Information → App-Level Tokens, generate one with connections:write and copy it (xapp-…).",
+  "Paste both tokens here and turn Slack on. The first person to use the shortcut is asked to claim it.",
+] as const;
+
+/** A Slack message as the shortcut delivers it, trimmed to what the agent needs. */
+export const SlackMessageRefSchema = z.object({
+  teamId: z.string(),
+  channelId: z.string(),
+  /** The message's own ts. */
+  ts: z.string(),
+  /** The thread to reply in: the message's thread_ts, or its ts when it is top-level. */
+  threadTs: z.string(),
+  authorId: z.string().nullable(),
+  text: z.string(),
+  files: z.array(z.string()),
+  /** True when `text` was cut to fit. */
+  textTrimmed: z.boolean(),
+});
+export type SlackMessageRef = z.infer<typeof SlackMessageRefSchema>;
+
+export function replyLine(mode: SlackReplyMode, ref: Pick<SlackMessageRef, "channelId" | "threadTs">): string {
+  switch (mode) {
+    case "draft":
+      return `When done, put your answer as a Slack draft in that thread with your Slack user tools (slack_send_message_draft, channel ${ref.channelId}, thread_ts ${ref.threadTs}). Don't send it.`;
+    case "post":
+      return `When done, post your answer in that thread with your Slack user tools (slack_send_message, channel ${ref.channelId}, thread_ts ${ref.threadTs}).`;
+    case "none":
+      return "Don't post in Slack.";
+  }
+}
+
+const HEADER = /^\[Sent from Slack — ([A-Z0-9]+)\]$/;
+
+/**
+ * The agent's opening message. Key: value lines, then the message quoted line by line (so the header block has no
+ * blank line in it), then a blank line and the instruction. `slackProvenance` reads exactly this back.
+ */
+export function composeSlackPrompt(input: {
+  ref: SlackMessageRef;
+  permalink: string | null;
+  instruction: string;
+  replyMode: SlackReplyMode;
+}): string {
+  const { ref } = input;
+  const lines = [
+    `[Sent from Slack — ${ref.channelId}]`,
+    `Team: ${ref.teamId}`,
+    `Channel: ${ref.channelId}`,
+    `Author: ${ref.authorId ?? "unknown"}`,
+    `Message ts: ${ref.ts}`,
+    `Thread ts: ${ref.threadTs}`,
+  ];
+  if (input.permalink !== null) lines.push(`Permalink: ${input.permalink}`);
+  if (ref.files.length > 0) lines.push(`Files: ${ref.files.join(", ")}`);
+  lines.push(`Reply: ${replyLine(input.replyMode, ref)}`);
+  const body = ref.text.trim() === "" ? ["> (no text)"] : ref.text.split("\n").map((line) => (line.trim() === "" ? ">" : `> ${line}`));
+  lines.push("Message:", ...body);
+  if (ref.textTrimmed) lines.push("(The message was trimmed; read the rest from the permalink.)");
+  const instruction = input.instruction.trim() === "" ? DEFAULT_INSTRUCTION : input.instruction.trim();
+  return `${lines.join("\n")}\n\n${instruction}`;
+}
+
+export const SlackProvenanceSchema = z.object({
+  teamId: z.string(),
+  channelId: z.string(),
+  authorId: z.string().nullable(),
+  ts: z.string(),
+  threadTs: z.string(),
+  permalink: z.string().nullable(),
+  replyMode: SlackReplyModeSchema.nullable(),
+  message: z.string(),
+  instruction: z.string(),
+  text: z.string(),
+});
+export type SlackProvenance = z.infer<typeof SlackProvenanceSchema>;
+export const SLACK_CARD_KIND = "send-to-paseo-slack";
+
+/** The "From Slack" card for a message Send to Paseo wrote from Slack, or null for anything else. */
+export function slackProvenance(text: string): SlackProvenance | null {
+  const split = text.indexOf("\n\n");
+  if (split < 0) return null;
+  const lines = text.slice(0, split).split("\n");
+  const header = HEADER.exec(lines[0] ?? "");
+  if (!header) return null;
+  const field = (name: string) => {
+    const line = lines.find((entry) => entry.startsWith(`${name}: `));
+    return line === undefined ? null : line.slice(name.length + 2).trim();
+  };
+  const channelId = field("Channel") ?? header[1]!;
+  const ts = field("Message ts");
+  if (ts === null) return null;
+  const reply = field("Reply") ?? "";
+  const replyMode: SlackReplyMode | null = /slack_send_message_draft/.test(reply)
+    ? "draft"
+    : /slack_send_message\b/.test(reply)
+      ? "post"
+      : /^Don't post in Slack/.test(reply)
+        ? "none"
+        : null;
+  const author = field("Author");
+  const start = lines.indexOf("Message:");
+  const message = start < 0
+    ? ""
+    : lines.slice(start + 1).filter((line) => line.startsWith(">")).map((line) => line.replace(/^> ?/, "")).join("\n");
+  return {
+    teamId: field("Team") ?? "",
+    channelId,
+    authorId: author === null || author === "unknown" ? null : author,
+    ts,
+    threadTs: field("Thread ts") ?? ts,
+    permalink: field("Permalink"),
+    replyMode,
+    message,
+    instruction: text.slice(split + 2).trim(),
+    text,
+  };
+}
+
+/** `Slack · <first line>` for the agent list. */
+export function slackAgentTitle(instruction: string, messageText: string): string {
+  const source = instruction.trim() !== "" ? instruction : messageText;
+  const first = source.split("\n", 1)[0]?.trim() ?? "";
+  const summary = first.length <= 60 ? first : `${first.slice(0, 59)}…`;
+  return summary === "" ? "Slack message" : `Slack · ${summary}`;
+}
+
+// ---------------------------------------------------------------------------
+// Surface RPCs
+// ---------------------------------------------------------------------------
+
+export const SlackConnectionSchema = z.object({
+  state: z.enum(["off", "connecting", "connected", "error"]),
+  /** Why it is off or failing, in words; never a token. */
+  detail: z.string().nullable(),
+  since: z.string().nullable(),
+});
+export type SlackConnection = z.infer<typeof SlackConnectionSchema>;
+
+export const SlackProjectOptionSchema = z.object({ id: z.string(), name: z.string() });
+export const SlackAgentOptionSchema = z.object({ id: z.string(), label: z.string() });
+
+export const SlackConfigSchema = z.object({
+  enabled: z.boolean(),
+  /** Previews only (`xapp…9fQk`); the tokens themselves never leave the server. */
+  appTokenPreview: z.string().nullable(),
+  botTokenPreview: z.string().nullable(),
+  ownerUserId: z.string().nullable(),
+  ownerTeamId: z.string().nullable(),
+  defaultTarget: z.string(),
+  defaultProjectId: z.string().nullable(),
+  replyMode: SlackReplyModeSchema,
+  skipModal: z.boolean(),
+});
+export type SlackConfig = z.infer<typeof SlackConfigSchema>;
+
+const SurfaceTarget = z.object({ serverId: z.string().min(1).max(200) });
+
+export const getSlack = defineRpc({
+  name: "send-to-paseo.slack.get",
+  input: SurfaceTarget,
+  output: z.object({
+    config: SlackConfigSchema,
+    connection: SlackConnectionSchema,
+    projects: z.array(SlackProjectOptionSchema),
+    agents: z.array(SlackAgentOptionSchema),
+  }),
+});
+
+export const updateSlack = defineRpc({
+  name: "send-to-paseo.slack.update",
+  input: SurfaceTarget.extend({
+    enabled: z.boolean().optional(),
+    /** Empty string clears. */
+    appToken: z.string().max(400).optional(),
+    botToken: z.string().max(400).optional(),
+    defaultTarget: z.string().min(1).max(200).optional(),
+    defaultProjectId: z.string().max(400).nullable().optional(),
+    replyMode: SlackReplyModeSchema.optional(),
+    skipModal: z.boolean().optional(),
+    /** True forgets the owner; the next shortcut asks to claim again. */
+    resetOwner: z.boolean().optional(),
+  }),
+  output: z.object({ config: SlackConfigSchema, connection: SlackConnectionSchema }),
+});
+
+/** `xapp-1-…` / `xoxb-…` shape checks, so a swapped paste says so instead of failing later. */
+export function slackTokenProblem(kind: "app" | "bot", value: string): string | null {
+  const token = value.trim();
+  if (token === "") return null;
+  if (/\s/.test(token)) return "A token has no spaces.";
+  if (kind === "app" && !token.startsWith("xapp-")) {
+    return token.startsWith("xoxb-") ? "That's the bot token. The app-level token starts with xapp-." : "The app-level token starts with xapp-.";
+  }
+  if (kind === "bot" && !token.startsWith("xoxb-")) {
+    return token.startsWith("xapp-") ? "That's the app-level token. The bot token starts with xoxb-." : "The bot token starts with xoxb-.";
+  }
+  return null;
+}

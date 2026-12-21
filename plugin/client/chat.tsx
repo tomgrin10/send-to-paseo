@@ -6,6 +6,7 @@ import { ExternalLink, Icon, ScrollView } from "@getpaseo/plugin/client/ui";
 import { dispatchesForAgent, type RecentSend } from "../shared/contracts";
 import { PROVENANCE_CARD_KIND, ProvenanceSchema, TOOL_ROW_KIND, ToolRowSchema, bridgeToolRow, isBridgeStatusTool, provenance, type Provenance, type ToolRow } from "../shared/chat";
 import { routeLine, siteLabel } from "../shared/route";
+import { SLACK_CARD_KIND, SlackProvenanceSchema, slackProvenance, type SlackProvenance } from "../shared/slack";
 import { raised } from "./theme";
 
 /** GitHub's mark (Octicons mark-github, MIT), drawn in the text colour. */
@@ -99,6 +100,70 @@ function ProvenanceCard({ item, theme, layout, host, agentId, timestamp, rpc }: 
   </View>;
 }
 
+/** Slack's mark (Simple Icons, CC0), drawn in the text colour. */
+const SLACK_MARK = { svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor"><path d="M5.042 15.165a2.528 2.528 0 0 1-2.52 2.523A2.528 2.528 0 0 1 0 15.165a2.527 2.527 0 0 1 2.522-2.52h2.52v2.52zm1.271 0a2.527 2.527 0 0 1 2.521-2.52 2.527 2.527 0 0 1 2.521 2.52v6.313A2.528 2.528 0 0 1 8.834 24a2.528 2.528 0 0 1-2.521-2.522v-6.313zM8.834 5.042a2.528 2.528 0 0 1-2.521-2.52A2.528 2.528 0 0 1 8.834 0a2.528 2.528 0 0 1 2.521 2.522v2.52H8.834zm0 1.271a2.528 2.528 0 0 1 2.521 2.521 2.528 2.528 0 0 1-2.521 2.521H2.522A2.528 2.528 0 0 1 0 8.834a2.528 2.528 0 0 1 2.522-2.521h6.312zm10.122 2.521a2.528 2.528 0 0 1 2.522-2.521A2.528 2.528 0 0 1 24 8.834a2.528 2.528 0 0 1-2.522 2.521h-2.522V8.834zm-1.268 0a2.528 2.528 0 0 1-2.523 2.521 2.527 2.527 0 0 1-2.52-2.521V2.522A2.527 2.527 0 0 1 15.165 0a2.528 2.528 0 0 1 2.523 2.522v6.312zm-2.523 10.122a2.528 2.528 0 0 1 2.523 2.522A2.528 2.528 0 0 1 15.165 24a2.527 2.527 0 0 1-2.52-2.522v-2.522h2.52zm0-1.268a2.527 2.527 0 0 1-2.52-2.523 2.526 2.526 0 0 1 2.52-2.52h6.313A2.527 2.527 0 0 1 24 15.165a2.528 2.528 0 0 1-2.522 2.523h-6.313z"/></svg>' };
+
+/** "Reply: posted as you" etc., in the card's own words. */
+function replySummary(card: SlackProvenance): string | null {
+  if (card.replyMode === null) return null;
+  return card.replyMode === "post" ? "Replies in the thread as you" : card.replyMode === "draft" ? "Drafts a reply in the thread" : "No reply in Slack";
+}
+
+/** A Slack message sent to this agent: author and channel ids (names need scopes the app doesn't ask for), the instruction. */
+function SlackCard({ item, theme, layout }: PluginTimelineItemProps<SlackProvenance>) {
+  const c = theme.colors;
+  const card = item.data;
+  const [expanded, setExpanded] = useState(false);
+  const tight = layout.compact;
+  const reply = replySummary(card);
+  return <View style={{ alignSelf: tight ? "stretch" : "flex-end", width: "100%", maxWidth: 600, marginVertical: 4 }}>
+    <View style={[{ borderRadius: 12, backgroundColor: c.surface1, overflow: "hidden" }, raised(c)]}>
+      <View style={{ paddingHorizontal: 14, paddingTop: 11, paddingBottom: 10, gap: 3 }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+          <Icon icon={SLACK_MARK} size={13} color={c.foreground} />
+          <Text numberOfLines={1} style={{ flexShrink: 1, color: c.foregroundMuted, fontSize: 12, lineHeight: 17, fontVariant: ["tabular-nums"] }}>
+            <Text style={{ color: c.foreground, fontWeight: "600" }}>From Slack</Text>
+            {` · ${card.authorId ?? "unknown author"} in ${card.channelId}`}
+          </Text>
+          <View style={{ flex: 1 }} />
+          {card.permalink === null ? null : <ExternalLink href={card.permalink} accessibilityLabel="Open the message in Slack">
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 6, paddingVertical: 2 }}>
+              <Text style={{ color: c.foregroundMuted, fontSize: 12 }}>Open in Slack</Text>
+            </View>
+          </ExternalLink>}
+        </View>
+        {card.message === "" ? null : (
+          <View style={{ flexDirection: "row", gap: 8, marginTop: 4 }}>
+            <View style={{ width: 3, borderRadius: 2, backgroundColor: c.border }} />
+            <Text numberOfLines={3} style={{ flex: 1, color: c.foregroundMuted, fontSize: 13, lineHeight: 18 }}>{card.message}</Text>
+          </View>
+        )}
+        {reply === null ? null : (
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 8, marginTop: 4 }}>
+            <Icon name={card.replyMode === "none" ? "MessageSquareOff" : "Reply"} size={13} color={c.foregroundMuted} />
+            <Text style={{ flex: 1, color: c.foregroundMuted, fontSize: 12, lineHeight: 17 }}>{reply}</Text>
+          </View>
+        )}
+      </View>
+      <View style={{ borderTopWidth: 1, borderTopColor: c.border, paddingHorizontal: 14, paddingVertical: 10 }}>
+        <Text selectable style={{ color: c.foreground, fontSize: 14, lineHeight: 21 }}>{card.instruction}</Text>
+      </View>
+      <View style={{ flexDirection: "row", justifyContent: "flex-end", paddingHorizontal: 10, paddingBottom: 8 }}>
+        <Pressable accessibilityRole="button" aria-expanded={expanded} accessibilityLabel={expanded ? "Hide what the agent received" : "Show what the agent received"} onPress={() => setExpanded((value) => !value)} hitSlop={6}
+          style={(state) => ({ flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6, borderWidth: 1, borderColor: c.border, backgroundColor: state.pressed ? c.surface2 : "transparent" })}>
+          <Text style={{ color: c.foregroundMuted, fontSize: 12 }}>{expanded ? "Hide" : "What the agent got"}</Text>
+          <View style={{ transform: [{ rotate: expanded ? "180deg" : "0deg" }] }}><Icon name="ChevronDown" size={12} color={c.foregroundMuted} /></View>
+        </Pressable>
+      </View>
+      {expanded ? <View style={{ borderTopWidth: 1, borderTopColor: c.border }}>
+        <ScrollView style={[{ maxHeight: 300 }, Platform.OS === "web" ? ({ overscrollBehavior: "contain" } as object) : null]} contentContainerStyle={{ padding: 14 }}>
+          <Text selectable style={{ color: c.foregroundMuted, fontFamily: mono(), fontSize: 12, lineHeight: 18 }}>{card.text}</Text>
+        </ScrollView>
+      </View> : null}
+    </View>
+  </View>;
+}
+
 /** The bridge-status agent tool as one quiet line, sized like Paseo's own tool rows. */
 function ToolRowView({ item, theme }: PluginTimelineItemProps<ToolRow>) {
   const c = theme.colors;
@@ -137,7 +202,9 @@ export function contributeChat(client: PluginClientContext) {
       query: { itemType: "user_message" },
       transform({ item }) {
         const card = provenance(item.text);
-        return card === null ? undefined : { items: [{ type: "plugin" as const, kind: PROVENANCE_CARD_KIND, version: 1, data: card }] };
+        if (card !== null) return { items: [{ type: "plugin" as const, kind: PROVENANCE_CARD_KIND, version: 1, data: card }] };
+        const slack = slackProvenance(item.text);
+        return slack === null ? undefined : { items: [{ type: "plugin" as const, kind: SLACK_CARD_KIND, version: 1, data: slack }] };
       },
     }),
     client.addTimelineTransformer({
@@ -151,6 +218,7 @@ export function contributeChat(client: PluginClientContext) {
       },
     }),
     client.addTimelineRenderer({ kind: PROVENANCE_CARD_KIND, version: 1, schema: ProvenanceSchema, Component: Card }),
+    client.addTimelineRenderer({ kind: SLACK_CARD_KIND, version: 1, schema: SlackProvenanceSchema, Component: SlackCard }),
     client.addTimelineRenderer({ kind: TOOL_ROW_KIND, version: 1, schema: ToolRowSchema, Component: ToolRowView }),
   ];
   return () => { for (const remove of removers) if (typeof remove === "function") void remove(); };

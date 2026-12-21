@@ -1,0 +1,230 @@
+/**
+ * A Slack Socket Mode client with no dependencies: `fetch` for `apps.connections.open`, then a WebSocket (Node's
+ * global one by default). Socket Mode is why this works on a machine with no public URL.
+ *
+ * Rules it keeps (Slack's, and this plugin's):
+ * - every envelope is acked by `envelope_id` the moment it arrives, before any work (Slack's limit is 3 s);
+ * - `hello` means connected; `disconnect` means open a fresh connection now; a drop reconnects with capped backoff;
+ * - one connection at a time: a newer one always closes the older, and events from an older one are ignored;
+ * - a token Slack rejects stops retrying until the settings change, since retrying a bad token only spams Slack;
+ * - no intervals: the only timer is one unref'd one-shot for the next reconnect, cleared by `stop()`, so a plugin
+ *   reload never hangs on it.
+ * Tokens are never logged or put into a status detail.
+ */
+
+export interface SlackWebSocketLike {
+  send(data: string): void;
+  close(code?: number, reason?: string): void;
+  addEventListener(type: "open" | "message" | "close" | "error", listener: (event: { data?: unknown; code?: number; reason?: string; message?: string }) => void): void;
+}
+
+export type SlackWebSocketCtor = new (url: string) => SlackWebSocketLike;
+
+export interface SlackEnvelope {
+  envelope_id: string;
+  type: string;
+  payload?: unknown;
+  accepts_response_payload?: boolean;
+}
+
+/** What to send back in the ack (`{ envelope_id, payload }`), and the work to run after the ack has gone. */
+export interface EnvelopeReply {
+  ack?: Record<string, unknown>;
+  after?: () => Promise<void>;
+}
+
+export type SlackSocketState =
+  | { state: "off"; detail: string | null }
+  | { state: "connecting"; detail: string | null }
+  | { state: "connected"; detail: null }
+  | { state: "error"; detail: string };
+
+export interface SlackSocketDeps {
+  fetch: typeof fetch;
+  WebSocket: SlackWebSocketCtor;
+  setTimeout: (callback: () => void, ms: number) => unknown;
+  clearTimeout: (handle: unknown) => void;
+  log: (line: string) => void;
+  onEnvelope: (envelope: SlackEnvelope) => EnvelopeReply | undefined;
+  onState: (state: SlackSocketState) => void;
+}
+
+/** 1 s, 2 s, 4 s … capped at 60 s; reset by a `hello`. */
+export const BACKOFF_MS = [1_000, 2_000, 4_000, 8_000, 16_000, 30_000, 60_000] as const;
+const OPEN_TIMEOUT_MS = 10_000;
+/** Errors from `apps.connections.open` that no retry will fix. */
+const FATAL = new Set(["invalid_auth", "not_authed", "account_inactive", "token_revoked", "not_allowed_token_type", "missing_scope"]);
+
+function fatalDetail(error: string): string {
+  if (error === "not_allowed_token_type") return "Slack refused the app-level token: it isn't an xapp- token.";
+  if (error === "missing_scope") return "The app-level token needs the connections:write scope.";
+  return `Slack rejected the app-level token (${error}). Paste a new one.`;
+}
+
+export class SlackSocket {
+  private token: string | null = null;
+  /** Bumped by every connect and every stop; events from an older generation are ignored. */
+  private generation = 0;
+  private socket: SlackWebSocketLike | null = null;
+  private timer: unknown = null;
+  private attempt = 0;
+  private current: SlackSocketState = { state: "off", detail: null };
+
+  constructor(private readonly deps: SlackSocketDeps) {}
+
+  get state(): SlackSocketState {
+    return this.current;
+  }
+
+  /** Starts (or keeps) a connection for this app token. Same token while connecting or connected: no-op. */
+  start(appToken: string): void {
+    if (this.token === appToken && (this.current.state === "connecting" || this.current.state === "connected")) return;
+    this.stop(null);
+    this.token = appToken;
+    this.attempt = 0;
+    void this.connect();
+  }
+
+  /** Closes everything; `detail` says why it is off (null: turned off). */
+  stop(detail: string | null = null): void {
+    this.generation += 1;
+    this.token = null;
+    this.clearTimer();
+    this.closeSocket();
+    this.setState({ state: "off", detail });
+  }
+
+  private setState(next: SlackSocketState): void {
+    this.current = next;
+    try { this.deps.onState(next); } catch { /* a listener never breaks the socket */ }
+  }
+
+  private clearTimer(): void {
+    if (this.timer !== null) this.deps.clearTimeout(this.timer);
+    this.timer = null;
+  }
+
+  private closeSocket(): void {
+    const socket = this.socket;
+    this.socket = null;
+    if (socket === null) return;
+    try { socket.close(1000, "closing"); } catch { /* already closed */ }
+  }
+
+  private scheduleReconnect(detail: string): void {
+    if (this.token === null) return;
+    const delay = BACKOFF_MS[Math.min(this.attempt, BACKOFF_MS.length - 1)]!;
+    this.attempt += 1;
+    this.setState({ state: "connecting", detail: `${detail} Retrying in ${Math.round(delay / 1_000)} s.` });
+    this.clearTimer();
+    const generation = this.generation;
+    const handle = this.deps.setTimeout(() => {
+      this.timer = null;
+      if (generation === this.generation) void this.connect();
+    }, delay);
+    (handle as { unref?: () => void } | null)?.unref?.();
+    this.timer = handle;
+  }
+
+  private async connect(): Promise<void> {
+    const token = this.token;
+    if (token === null) return;
+    this.generation += 1;
+    const generation = this.generation;
+    this.clearTimer();
+    this.closeSocket();
+    if (this.current.state !== "connecting") this.setState({ state: "connecting", detail: null });
+
+    let url: string;
+    try {
+      const response = await this.deps.fetch("https://slack.com/api/apps.connections.open", {
+        method: "POST",
+        headers: { authorization: `Bearer ${token}`, "content-type": "application/x-www-form-urlencoded" },
+        signal: timeoutSignal(OPEN_TIMEOUT_MS),
+      });
+      const body = (await response.json().catch(() => ({}))) as { ok?: boolean; url?: string; error?: string };
+      if (generation !== this.generation) return;
+      if (body.ok !== true || typeof body.url !== "string") {
+        const error = body.error ?? `HTTP ${response.status}`;
+        if (FATAL.has(error)) {
+          this.deps.log(`[send-to-paseo] Slack: ${fatalDetail(error)}`);
+          this.generation += 1;
+          this.setState({ state: "error", detail: fatalDetail(error) });
+          return;
+        }
+        this.scheduleReconnect(`Slack didn't open a connection (${error}).`);
+        return;
+      }
+      url = body.url;
+    } catch (error) {
+      if (generation !== this.generation) return;
+      this.scheduleReconnect(`Couldn't reach Slack (${error instanceof Error ? error.name : "network error"}).`);
+      return;
+    }
+
+    let socket: SlackWebSocketLike;
+    try {
+      socket = new this.deps.WebSocket(url);
+    } catch (error) {
+      this.scheduleReconnect(`Couldn't open the Slack socket (${error instanceof Error ? error.message : String(error)}).`);
+      return;
+    }
+    this.socket = socket;
+    socket.addEventListener("message", (event) => {
+      if (generation !== this.generation) return;
+      this.onMessage(socket, typeof event.data === "string" ? event.data : String(event.data ?? ""));
+    });
+    socket.addEventListener("close", (event) => {
+      if (generation !== this.generation) return;
+      this.socket = null;
+      this.scheduleReconnect(`The Slack connection closed${event.code === undefined ? "" : ` (${event.code})`}.`);
+    });
+    socket.addEventListener("error", () => {
+      // A close event follows an error; reconnecting happens there, once.
+    });
+  }
+
+  private onMessage(socket: SlackWebSocketLike, raw: string): void {
+    let message: { type?: unknown; envelope_id?: unknown; reason?: unknown };
+    try {
+      message = JSON.parse(raw) as typeof message;
+    } catch {
+      return;
+    }
+    if (message.type === "hello") {
+      this.attempt = 0;
+      this.setState({ state: "connected", detail: null });
+      return;
+    }
+    if (message.type === "disconnect") {
+      // Slack is about to close this one (refresh, or a warning): open a fresh connection now.
+      this.deps.log(`[send-to-paseo] Slack asked to reconnect (${typeof message.reason === "string" ? message.reason : "no reason"})`);
+      void this.connect();
+      return;
+    }
+    if (typeof message.envelope_id !== "string") return;
+    const envelope = message as SlackEnvelope;
+    let reply: EnvelopeReply | undefined;
+    try {
+      reply = this.deps.onEnvelope(envelope);
+    } catch (error) {
+      this.deps.log(`[send-to-paseo] Slack: couldn't handle a ${envelope.type} event: ${error instanceof Error ? error.message : String(error)}`);
+    }
+    // The ack goes first, always: Slack retries (and shows the user an error) after 3 s without one.
+    try {
+      socket.send(JSON.stringify(reply?.ack === undefined ? { envelope_id: envelope.envelope_id } : { envelope_id: envelope.envelope_id, payload: reply.ack }));
+    } catch (error) {
+      this.deps.log(`[send-to-paseo] Slack: couldn't ack an event: ${error instanceof Error ? error.message : String(error)}`);
+    }
+    if (reply?.after !== undefined) {
+      reply.after().catch((error: unknown) => {
+        this.deps.log(`[send-to-paseo] Slack: ${envelope.type} work failed: ${error instanceof Error ? error.message : String(error)}`);
+      });
+    }
+  }
+}
+
+/** `AbortSignal.timeout`, which this package's TypeScript lib doesn't declare. */
+function timeoutSignal(ms: number): AbortSignal {
+  return (AbortSignal as unknown as { timeout(ms: number): AbortSignal }).timeout(ms);
+}

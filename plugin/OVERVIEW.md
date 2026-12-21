@@ -14,6 +14,9 @@ talks to.
   in that workspace. The Send to Paseo screen lists recent sends, each one opening its agent.
 - **With Follow-up**, the pull request page shows which workspace owns it and what it needs, and the button says when
   it's your turn (**Merge ready**, **Asks you**, **Conflict**). A failed send shows in Follow-up's Needs you.
+- **From Slack, too.** Turn on Slack and a Slack message's **⋯** menu gets **Send to Paseo**: pick a new agent or a
+  recent one, add an instruction, and the agent answers in the thread as you (or drafts it, or stays quiet). Works
+  from the Slack desktop app with no browser; the plugin connects to Slack over Socket Mode. Off by default.
 - **Several machines.** One bridge beside the browser can forward sends to other Paseo machines over HTTPS, for example
   on your tailnet with Tailscale Serve.
 - **For agents.** `send_to_paseo_bridge_status` reports the bridge's state and the health of the tools it needs, never
@@ -23,12 +26,14 @@ talks to.
 
 ## What it never does on its own
 
-It starts or messages an agent only when you send from a paired extension. The bridge listens on `127.0.0.1` (port
+It starts or messages an agent only when you send from a paired extension, or, with Slack turned on, when the Slack
+user who claimed the shortcut sends a message with it. The bridge listens on `127.0.0.1` (port
 7788 by default), needs the pairing token for every request but a health check, and refuses requests from web pages.
 The agent runs on this host with the permission mode you chose, so pair only extensions you trust. No ads, analytics
 or telemetry.
 
 ## Requirements
 
-Paseo 0.14 or newer, the Send to Paseo Chrome extension, and `git` on the daemon host. The GitHub CLI (`gh`) is
+Paseo 0.14 or newer, the Send to Paseo Chrome extension (not needed for Slack), and `git` on the daemon host. Slack
+needs a Slack app you create from the manifest in the Slack section, and Node 22 or newer under Paseo. The GitHub CLI (`gh`) is
 optional: without it pull request titles and branches are missing and the default becomes a new worktree.

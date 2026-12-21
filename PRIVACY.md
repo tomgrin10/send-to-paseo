@@ -1,6 +1,6 @@
 # Send to Paseo privacy policy
 
-Effective date: November 1, 2026
+Effective date: December 21, 2026
 
 Send to Paseo is a developer tool that lets a user send an instruction from a GitHub or Graphite
 pull-request page to a Paseo agent that the user controls.
@@ -35,6 +35,18 @@ The setting follows the PR across later pushes. Access is revocable in extension
 The extension does not send this data to the extension developer. It contains no advertising,
 analytics, tracking, or telemetry, and it does not sell personal information. Data is not used for
 creditworthiness, lending, or purposes unrelated to the extension's single purpose.
+
+## Optional Slack shortcut (plugin)
+
+The Paseo plugin can also receive Slack messages from a Slack message shortcut. It is off until the user turns it on
+in the plugin's settings and supplies tokens from a Slack app the user created. While it is on, the plugin connects
+from the user's machine to `slack.com` (Socket Mode) with those tokens. When the user chooses **Send to Paseo** on a
+Slack message, the plugin receives that message's text, file names, author, channel and thread identifiers, opens a
+Slack dialog, asks Slack for the message's permalink, and passes them with the user's instruction to the user's own
+Paseo agent. Only the Slack user who claimed the shortcut can send. The tokens and the claimed owner are stored in the
+plugin's local settings file, readable only by the user's account; the message is not stored beyond the plugin's short
+recent-send history (channel identifier and a title) and the agent's own conversation. Nothing is sent to the
+developer.
 
 ## Storage and retention
 

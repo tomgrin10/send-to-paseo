@@ -27,6 +27,10 @@ Two halves that meet at one frozen HTTP contract:
 - `extension/` — Chrome MV3 extension. Puts a "Send to Paseo" button on Graphite and github.com
   PR pages.
 
+The plugin also has an optional, plugin-internal Slack shortcut (`plugin/server/slack/`, `plugin/shared/slack.ts`,
+`plugin/client/slack.tsx`): a Slack message shortcut over Socket Mode that starts or messages an agent. It is not
+part of `CONTRACT.md` and never touches the extension; see invariant 9.
+
 `CONTRACT.md` owns the Send wire contract. The Follow Up browser addon automatically reuses existing paired routes and advertised tracked repositories for reads. Toggle writes still require Chrome confirmation or an explicit remembered per-route/per-repository grant; never derive direct write authority from discovery. The optional Follow Up addon is specified in
 `docs/follow-up-integration.md` and does not change that contract. **It is frozen.** Changing it means changing both
 halves and re-running both verification suites — do that deliberately, bump `contract`, and never
@@ -313,10 +317,29 @@ One failure mode that has already cost time elsewhere in this codebase's lineage
    then backing off to 30 s). The contract is a plain `{ name, input, event }` object because the 0.14 SDK has no
    `defineSubscription`. `plugin/summary-feed.test.mjs` runs both halves over a fake host, plugin reload included.
 
+9. **Invariant: the Slack shortcut is off by default, owner-locked, and independent of the browser half
+   (slack-shortcut).** `server/slack/socket.ts` is a dependency-free Socket Mode client: `fetch` to
+   `apps.connections.open` with the app-level token, then Node's global `WebSocket` (Node 22+; the `ws` factory in
+   invariant 6 is for the daemon, not Slack). Every envelope is acked by `envelope_id` on receipt, before any work
+   (Slack's limit is 3 s); a `view_submission` ack carries `response_action: "clear"` and the send runs after it.
+   `disconnect` opens a fresh connection at once; a drop reconnects at 1, 2, 4 … 60 s (reset by `hello`); a token
+   Slack rejects stops retrying until the settings change. One connection: events from an older one are ignored.
+   `server/slack/app.ts` checks the owner (`slack.ownerUserId`) on every step, not only when the modal opens; the
+   first shortcut asks to claim (`settings.claimSlackOwner`, serialized so two claims can't both win). The modal
+   carries the message in `private_metadata` (trimmed to fit 3000 characters), so nothing is lost on a plugin reload.
+   Sends reuse `withPaseo`, the provider/profile/mode defaults and Recent sends (`origin: "slack"`), and read
+   nothing from pairing, the bridge token or the HTTP listener: it works with the extension absent. New agents get
+   a `branch-off` worktree in `slack.defaultProjectId` (Paseo names it); an existing agent is steered. Both tokens
+   live in `settings.json` (0600), never logged, previews only over RPC. The reply default is `DEFAULT_REPLY_MODE`
+   (`post`: the agent answers as the user with the user's own Slack tools) in `shared/slack.ts`; changing it is one
+   line. `server/slack.test.mjs` (fake WebSocket and fetch, plus Node's real WebSocket against a local stand-in; no
+   slack.com in CI).
+
 There are no `setInterval`s in the plugin server, and there must not be: the rate-limit window
 is pruned lazily on each request precisely because a live timer in this subprocess is what hangs
 teardown. The exceptions are the shared daemon's background reconnect (a one-shot, unref'd
-`setTimeout` that `closeDaemon` clears) and the Needs you reporter's resend (one-shot, unref'd, cleared by its `stop()`). Every external command goes through `server/deps.ts`, which resolves a real executable
+`setTimeout` that `closeDaemon` clears) the Needs you reporter's resend (one-shot, unref'd, cleared by its `stop()`) and the Slack socket's reconnect (one-shot,
+unref'd, cleared by `SlackSocket.stop()`, which plugin teardown calls). Every external command goes through `server/deps.ts`, which resolves a real executable
 and `execFile`s it with an argv array; a lookup that bypasses it also bypasses the well-known-path
 probe and the self-check.
 
@@ -367,6 +390,10 @@ privilege boundary, and don't relax any of these without saying so out loud:
 - validate the `Host` header (DNS rebinding)
 - body cap, rate limit, no secrets in logs
 
+The optional Slack shortcut is a second way in, with its own guard: only the Slack user who claimed it can send
+(anyone in the Slack workspace can see an installed app's shortcut), it is off by default, and its two tokens are
+kept like the pairing token. It talks only to `slack.com`; PRIVACY.md says so.
+
 `GET /v1/ping` takes *optional* auth, which is not the same as no auth: absent means the
 unauthenticated liveness check, valid means paired plus the provider and mode lists, and invalid
 means `401`. That third case is the whole reason the options page can tell "bridge down" from
@@ -414,7 +441,7 @@ the mock bridge.
 
 ```sh
 cd plugin
-npm run verify                           # typecheck + 74 server checks + node tests (host-client, settings, main-agent, follow-up, daemon-connection, daemon-endpoint) + 10 agent-tools/chat + 1 native-tools; never touches ~/.config/gh
+npm run verify                           # typecheck + 74 server checks + 70 node tests (host-client, settings, main-agent, follow-up, daemon-connection, daemon-endpoint, attention, slack) + 10 agent-tools/chat + 1 native-tools; never touches ~/.config/gh
 paseo plugin reload send-to-paseo && paseo plugin ls   # needs PASEO_PASSWORD on an authed daemon
 paseo plugin logs send-to-paseo          # expect the three dependency self-check lines, no stack traces
 time paseo plugin reload send-to-paseo   # must finish in seconds, twice — proves no reload hang
