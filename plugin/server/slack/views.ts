@@ -15,8 +15,10 @@ import {
 
 export const SEND_VIEW_ID = "send_to_paseo_modal";
 export const CLAIM_ACTION_ID = "send_to_paseo_claim";
-export const BLOCK = { target: "target", instruction: "instruction", reply: "reply" } as const;
-export const ACTION = { target: "target", instruction: "instruction", reply: "reply" } as const;
+export const BLOCK = { target: "target", project: "project", instruction: "instruction", reply: "reply" } as const;
+export const ACTION = { target: "target", project: "project", instruction: "instruction", reply: "reply" } as const;
+/** Slack's cap on a select's options; more projects than this use a searchable external_select. */
+export const MAX_OPTIONS = 100;
 
 const METADATA_LIMIT = 2_900;
 const QUOTE_LIMIT = 500;
@@ -63,15 +65,52 @@ function quote(ref: SlackMessageRef) {
 }
 
 export interface TargetOptions {
-  /** "New agent in acme", or a hint when no default project is set. */
   newLabel: string;
   agents: { id: string; label: string }[];
+  /** Where a new agent can start; empty when Paseo didn't answer in time. */
+  projects?: ProjectOption[];
+}
+
+export interface ProjectOption {
+  id: string;
+  name: string;
+}
+
+/** As Paseo's New workspace screen orders them: by name (numbers in order, case ignored), then id. */
+export function sortProjects(projects: readonly ProjectOption[]): ProjectOption[] {
+  return [...projects].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" }) || a.id.localeCompare(b.id));
+}
+
+function projectOption(project: ProjectOption) {
+  return { text: plain(clip(project.name, OPTION_TEXT_LIMIT)), value: project.id };
+}
+
+/** The options for a typed search in the external_select: name contains the query, at most 100. */
+export function projectSuggestions(projects: readonly ProjectOption[], query: string) {
+  const q = query.trim().toLowerCase();
+  return sortProjects(projects).filter((project) => q === "" || project.name.toLowerCase().includes(q)).slice(0, MAX_OPTIONS).map(projectOption);
+}
+
+/**
+ * The project for a new agent: one field, preselected from settings. Up to 100 projects a static_select; more (or a
+ * list Paseo didn't send in time) a searchable external_select fed over Socket Mode (`block_suggestion`). Optional to
+ * Slack because an existing-agent target ignores it; a new agent without one is a field error on submit.
+ */
+function projectBlock(projects: readonly ProjectOption[], defaultProjectId: string | null) {
+  const sorted = sortProjects(projects);
+  const chosen = sorted.find((project) => project.id === defaultProjectId);
+  const initial = chosen === undefined ? {} : { initial_option: projectOption(chosen) };
+  const element = sorted.length > 0 && sorted.length <= MAX_OPTIONS
+    ? { type: "static_select", action_id: ACTION.project, placeholder: plain("Choose a project"), options: sorted.map(projectOption), ...initial }
+    : { type: "external_select", action_id: ACTION.project, placeholder: plain("Search projects"), min_query_length: 0, ...initial };
+  return { type: "input", block_id: BLOCK.project, optional: true, label: plain("Project (for a new agent)"), element };
 }
 
 export function sendView(input: {
   ref: SlackMessageRef;
   targets: TargetOptions;
   defaultTarget: string;
+  defaultProjectId?: string | null;
   replyMode: SlackReplyMode;
 }) {
   const options = [
@@ -96,6 +135,7 @@ export function sendView(input: {
         label: plain("Send to"),
         element: { type: "static_select", action_id: ACTION.target, options, initial_option: initialTarget },
       },
+      projectBlock(input.targets.projects ?? [], input.defaultProjectId ?? null),
       {
         type: "input",
         block_id: BLOCK.instruction,
@@ -179,16 +219,18 @@ export function errorView(detail: string) {
 }
 
 /** The submitted choices, read from `view.state.values`. */
-export function readSubmission(view: unknown): { ref: SlackMessageRef | null; target: string; instruction: string; replyMode: SlackReplyMode | null } {
+export function readSubmission(view: unknown): { ref: SlackMessageRef | null; target: string; projectId: string | null; instruction: string; replyMode: SlackReplyMode | null } {
   const record = (view ?? {}) as { private_metadata?: unknown; state?: { values?: Record<string, Record<string, Record<string, unknown>>> } };
   const values = record.state?.values ?? {};
   const target = (values[BLOCK.target]?.[ACTION.target]?.selected_option as { value?: unknown } | undefined)?.value;
   const instruction = values[BLOCK.instruction]?.[ACTION.instruction]?.value;
+  const project = (values[BLOCK.project]?.[ACTION.project]?.selected_option as { value?: unknown } | null | undefined)?.value;
   const reply = (values[BLOCK.reply]?.[ACTION.reply]?.selected_option as { value?: unknown } | undefined)?.value;
   const parsedReply = SlackReplyModeSchema.safeParse(reply);
   return {
     ref: decodeRef(record.private_metadata),
     target: typeof target === "string" && target !== "" ? target : NEW_AGENT_TARGET,
+    projectId: typeof project === "string" && project !== "" ? project : null,
     instruction: typeof instruction === "string" ? instruction : "",
     replyMode: parsedReply.success ? parsedReply.data : null,
   };
