@@ -35,6 +35,8 @@ const SlackSettingsSchema = z.object({
   /** For people to read: the owner's Slack username and the workspace's domain, when Slack sent them. */
   ownerName: z.string().nullable().default(null),
   ownerTeamDomain: z.string().nullable().default(null),
+  /** The name for this person's Slack app ("Send to Paseo · alice"). Null: not chosen yet, suggest one from git. */
+  appName: z.string().nullable().default(null),
   /** A claim from Slack waiting for Allow in Paseo; never an owner by itself. */
   pendingClaim: SlackClaimSchema.nullable().default(null),
   /** `new` (a new agent in `defaultProjectId`) or an agent id. */

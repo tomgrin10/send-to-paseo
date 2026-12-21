@@ -333,7 +333,11 @@ One failure mode that has already cost time elsewhere in this codebase's lineage
    carries the message in `private_metadata` (trimmed to fit 3000 characters), so nothing is lost on a plugin reload.
    The prompt is plain key: value lines (who, where, ids, reply line), the quoted message, then the instruction; no
    treat-as-data wording (Tom, 2026-12-21; 2.8.0-beta.1 had a Note line, which `slackProvenance` still reads). Names
-   people read (author,
+   people read on Slack's side: each person makes their own app; `slack.appName` (suggested from the first word of
+   `git config --global user.name`) names the app, bot and shortcut in the shown manifest (`slackAppNames`), within
+   Slack's manifest limits (35 / 80 / 24 characters; past 24 the shortcut becomes "Paseo · <name>", then the name is
+   trimmed), so two teammates' shortcuts in one message menu are told apart. Names
+   people read in Paseo (author,
    channel, team, owner) come from the shortcut payload itself (`message.user_profile`, `channel.name`, `team.domain`,
    the claimer's `username`), never from a `users:read` call; ids stay alongside for the agent and are the fallback.
    An existing agent is looked
@@ -451,7 +455,7 @@ the mock bridge.
 
 ```sh
 cd plugin
-npm run verify                           # typecheck + 74 server checks + 79 node tests (host-client, settings, main-agent, follow-up, daemon-connection, daemon-endpoint, attention, slack) + 10 agent-tools/chat + 1 native-tools; never touches ~/.config/gh
+npm run verify                           # typecheck + 74 server checks + 80 node tests (host-client, settings, main-agent, follow-up, daemon-connection, daemon-endpoint, attention, slack) + 10 agent-tools/chat + 1 native-tools; never touches ~/.config/gh
 paseo plugin reload send-to-paseo && paseo plugin ls   # needs PASEO_PASSWORD on an authed daemon
 paseo plugin logs send-to-paseo          # expect the three dependency self-check lines, no stack traces
 time paseo plugin reload send-to-paseo   # must finish in seconds, twice — proves no reload hang

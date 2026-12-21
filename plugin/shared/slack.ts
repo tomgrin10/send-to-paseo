@@ -63,9 +63,65 @@ export const SLACK_MANIFEST = {
 
 export const SLACK_MANIFEST_TEXT = JSON.stringify(SLACK_MANIFEST, null, 2);
 
+/**
+ * Slack's manifest limits (docs.slack.dev/reference/app-manifest, read 2026-12-21): app name 35 characters, bot display
+ * name 80, shortcut name 24. A name is trimmed to fit, never allowed to make an invalid manifest.
+ */
+export const SLACK_LIMITS = { appName: 35, botDisplayName: 80, shortcutName: 24 } as const;
+const BASE_NAME = "Send to Paseo";
+
+/** The name part as typed, tidied: one line, single spaces. Empty means none. */
+export function cleanAppName(value: string | null): string {
+  return (value ?? "").replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim();
+}
+
+function fit(prefix: string, name: string, limit: number): string {
+  return `${prefix}${name.slice(0, Math.max(0, limit - prefix.length)).trim()}`;
+}
+
+/**
+ * Each teammate makes their own app, and every installed app's shortcut shows in every member's message menu, so the
+ * names carry the owner's name: "Send to Paseo · alice", and a shortcut that fits in 24 characters ("Send to Paseo ·
+ * alice", else "Paseo · <name>").
+ */
+export function slackAppNames(owner: string | null): { appName: string; botName: string; shortcutName: string } {
+  const name = cleanAppName(owner);
+  if (name === "") return { appName: BASE_NAME, botName: BASE_NAME, shortcutName: BASE_NAME };
+  const long = `${BASE_NAME} · ${name}`;
+  return {
+    appName: fit(`${BASE_NAME} · `, name, SLACK_LIMITS.appName),
+    botName: fit(`${BASE_NAME} · `, name, SLACK_LIMITS.botDisplayName),
+    shortcutName: long.length <= SLACK_LIMITS.shortcutName ? long : fit("Paseo · ", name, SLACK_LIMITS.shortcutName),
+  };
+}
+
+/** The manifest with the owner's name in it; `SLACK_MANIFEST` is the same with none. */
+export function slackManifest(owner: string | null) {
+  const names = slackAppNames(owner);
+  return {
+    ...SLACK_MANIFEST,
+    display_information: { ...SLACK_MANIFEST.display_information, name: names.appName },
+    features: {
+      ...SLACK_MANIFEST.features,
+      bot_user: { ...SLACK_MANIFEST.features.bot_user, display_name: names.botName },
+      shortcuts: SLACK_MANIFEST.features.shortcuts.map((shortcut) => ({ ...shortcut, name: names.shortcutName })),
+    },
+  };
+}
+
+export function slackManifestText(owner: string | null): string {
+  return JSON.stringify(slackManifest(owner), null, 2);
+}
+
+/** The first word of a git `user.name`, as the suggested name; null when there is none. */
+export function appNameFromGitUser(userName: string | null): string | null {
+  const first = cleanAppName(userName).split(" ")[0] ?? "";
+  return first === "" ? null : first;
+}
+
 export const SLACK_SETUP_STEPS = [
   "Create a Slack app at api.slack.com/apps: From a manifest, pick your workspace, paste the manifest below.",
-  "Install it to the workspace, then copy the Bot User OAuth Token (xoxb-…) from OAuth & Permissions.",
+  "Install it to the workspace, then copy the Bot User OAuth Token (xoxb-…) from OAuth & Permissions. If your workspace requires admin approval for apps, installing sends your admins a request.",
   "Under Basic Information → App-Level Tokens, generate one with connections:write and copy it (xapp-…).",
   "Paste both tokens here and turn Slack on. Then use the shortcut on any message, press Use as me, and press Allow here in Paseo.",
 ] as const;
@@ -275,6 +331,8 @@ export const SlackConfigSchema = z.object({
   ownerTeamId: z.string().nullable(),
   ownerName: z.string().nullable(),
   ownerTeamDomain: z.string().nullable(),
+  /** The name in the app's manifest ("Send to Paseo · alice"); "" for none. Suggested from git until saved. */
+  appName: z.string(),
   /** A claim waiting for Allow or Deny; null when none, or when it lapsed. */
   pendingClaim: SlackClaimSchema.nullable(),
   defaultTarget: z.string(),
@@ -310,6 +368,8 @@ export const updateSlack = defineRpc({
     skipModal: z.boolean().optional(),
     /** True forgets the owner; the next shortcut asks to claim again. */
     resetOwner: z.boolean().optional(),
+    /** The name in the manifest; "" for none. */
+    appName: z.string().max(80).optional(),
     /**
      * Answers the pending claim from this Slack user id. Named by id so an answer can only ever apply to the claim
      * the person saw; a different or lapsed claim is refused.

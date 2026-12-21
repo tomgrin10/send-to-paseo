@@ -688,6 +688,34 @@ test("tokens are stored 0600 and an older settings.json without Slack keeps its 
   process.env.PASEO_HOME = home;
 });
 
+test("each teammate's app carries their name, within Slack's manifest limits", () => {
+  const short = m.slackManifest("alice");
+  assert.equal(short.display_information.name, "Send to Paseo · alice");
+  assert.equal(short.features.bot_user.display_name, "Send to Paseo · alice");
+  assert.equal(short.features.shortcuts[0].name, "Send to Paseo · alice");
+  assert.equal(short.features.shortcuts[0].callback_id, "send_to_paseo");
+  // A longer name: the shortcut switches to "Paseo · <name>" to fit 24.
+  const longer = m.slackAppNames("Alexandria");
+  assert.equal(longer.appName, "Send to Paseo · Alexandria");
+  assert.equal(longer.shortcutName, "Paseo · Alexandria");
+  // Too long for anything: trimmed, never over a limit.
+  for (const name of ["Bartholomew-Maximilian Featherstonehaugh the Third", "x".repeat(80), "  a\tb\n c  ", "é".repeat(40)]) {
+    const n = m.slackAppNames(name);
+    assert.ok(n.appName.length <= m.SLACK_LIMITS.appName, n.appName);
+    assert.ok(n.botName.length <= m.SLACK_LIMITS.botDisplayName, n.botName);
+    assert.ok(n.shortcutName.length <= m.SLACK_LIMITS.shortcutName, n.shortcutName);
+    assert.doesNotMatch(n.appName + n.shortcutName, /[\t\n]|\s$/);
+  }
+  assert.equal(m.slackAppNames("  a\tb\n c  ").appName, "Send to Paseo · a b c");
+  // No name: plain "Send to Paseo" everywhere, and the same as the README's manifest.
+  assert.deepEqual(m.slackAppNames(""), { appName: "Send to Paseo", botName: "Send to Paseo", shortcutName: "Send to Paseo" });
+  assert.equal(m.slackManifestText(null), m.SLACK_MANIFEST_TEXT);
+  // The suggestion: the first word of git's user.name.
+  assert.equal(m.appNameFromGitUser("Alice Example"), "Alice");
+  assert.equal(m.appNameFromGitUser("  "), null);
+  assert.equal(m.appNameFromGitUser(null), null);
+});
+
 test("token checks catch a swapped paste", () => {
   assert.match(m.slackTokenProblem("app", "xoxb-1"), /That's the bot token/);
   assert.match(m.slackTokenProblem("bot", "xapp-1"), /That's the app-level token/);
