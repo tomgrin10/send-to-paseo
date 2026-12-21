@@ -133,9 +133,12 @@ function SlackCard({ item, theme, layout }: PluginTimelineItemProps<SlackProvena
           </ExternalLink>}
         </View>
         {card.message === "" ? null : (
-          <View style={{ flexDirection: "row", gap: 8, marginTop: 4 }}>
-            <View style={{ width: 3, borderRadius: 2, backgroundColor: c.border }} />
-            <Text numberOfLines={3} style={{ flex: 1, color: c.foregroundMuted, fontSize: 13, lineHeight: 18 }}>{card.message}</Text>
+          <View style={{ gap: 3, marginTop: 6 }}>
+            <Text style={{ color: c.foregroundMuted, fontSize: 12, lineHeight: 17 }}>{`Message from ${card.authorName ?? card.authorId ?? "someone"} in ${card.channelName ?? card.channelId}`}</Text>
+            <View style={{ flexDirection: "row", gap: 8 }}>
+              <View style={{ width: 3, borderRadius: 2, backgroundColor: c.border }} />
+              <Text numberOfLines={3} style={{ flex: 1, color: c.foregroundMuted, fontSize: 13, lineHeight: 18 }}>{card.message}</Text>
+            </View>
           </View>
         )}
         {reply === null ? null : (
@@ -145,7 +148,8 @@ function SlackCard({ item, theme, layout }: PluginTimelineItemProps<SlackProvena
           </View>
         )}
       </View>
-      <View style={{ borderTopWidth: 1, borderTopColor: c.border, paddingHorizontal: 14, paddingVertical: 10 }}>
+      <View style={{ borderTopWidth: 1, borderTopColor: c.border, paddingHorizontal: 14, paddingVertical: 10, gap: 3 }}>
+        <Text style={{ color: c.foregroundMuted, fontSize: 12, lineHeight: 17 }}>{card.senderName === null ? "Instructions" : `Instructions from ${card.senderName}`}</Text>
         <Text selectable style={{ color: c.foreground, fontSize: 14, lineHeight: 21 }}>{card.instruction}</Text>
       </View>
       <View style={{ flexDirection: "row", justifyContent: "flex-end", paddingHorizontal: 10, paddingBottom: 8 }}>

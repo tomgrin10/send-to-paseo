@@ -1,5 +1,12 @@
 # Verification log — `send-to-paseo` plugin
 
+## 2026-12-21 — labelled message and instructions in the Slack prompt
+
+Tests first: the two new tests in `server/slack.test.mjs` failed on main (no "Message from" / "Instructions from"
+labels, no `senderName`), then passed. `npm run verify` (rebased on the reply-delivery fix): 74 server checks, 84 node tests (38 in slack.test.mjs). They
+pin the labelled shape, the generic sender fallback, ids kept for the reply, a DM, and the card reading beta.1, beta.2
+and the new shape.
+
 ## 2026-12-21 — Slack reply delivery
 
 Tests first: the two new tests in `server/slack.test.mjs` failed on main (the reply line had no look-it-up or
