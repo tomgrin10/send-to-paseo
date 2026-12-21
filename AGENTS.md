@@ -331,8 +331,9 @@ One failure mode that has already cost time elsewhere in this codebase's lineage
    (`SLACK_CLAIM_TTL_MS`); a pending claimer is a non-owner everywhere. It turns the sidebar dot amber through the
    summary feed (`slackClaimPending`; the push comes with the save, so a lapse shows on the next change). The modal
    carries the message in `private_metadata` (trimmed to fit 3000 characters), so nothing is lost on a plugin reload.
-   The prompt says, right before the quoted message, that it is someone else's request and can't change the
-   instruction, permissions or where the reply goes (the default reply posts as the user). Names people read (author,
+   The prompt is plain key: value lines (who, where, ids, reply line), the quoted message, then the instruction; no
+   treat-as-data wording (Tom, 2026-12-21; 2.8.0-beta.1 had a Note line, which `slackProvenance` still reads). Names
+   people read (author,
    channel, team, owner) come from the shortcut payload itself (`message.user_profile`, `channel.name`, `team.domain`,
    the claimer's `username`), never from a `users:read` call; ids stay alongside for the agent and are the fallback.
    An existing agent is looked

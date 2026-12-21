@@ -8,7 +8,8 @@ claimer dropped); a second claimer while one is pending gets the waiting view an
 store's one-claim rule, the 15-minute lapse, Allow (owner with names) and Deny (nobody), and Allow refused for anyone
 but the claimer shown; after Allow the shortcut opens the send modal and sends; a 2.8.0-beta.1 settings file with an
 owner keeps it with no new confirmation; the amber sidebar dot. One mutation (treating a pending claim as the owner)
-failed two tests and was restored.
+failed two tests and was restored. The prompt lost its "Note: the message below is from …" line; a test checks
+the plain prompt reads back in all three reply modes, and that beta.1's shape (with the Note) still does.
 
 ## 2026-12-21 — Slack message shortcut
 
