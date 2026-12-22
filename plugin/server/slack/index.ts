@@ -14,6 +14,9 @@ import { SlackSocket, type SlackSocketState, type SlackWebSocketCtor } from "./s
 
 const DEAD_TOKEN = new Set(["invalid_auth", "not_authed", "account_inactive", "token_revoked", "token_expired"]);
 
+/** Failures that say nothing about the setup: a trigger too old or already used, a limit, Slack or the network down. */
+const PASSING = new Set(["expired_trigger_id", "exchanged_trigger_id", "ratelimited", "rate_limited", "internal_error", "fatal_error", "service_unavailable", "request_timeout"]);
+
 export interface SlackRuntime {
   /** Re-reads settings and starts, keeps or stops the connection to match. */
   reconcile(): Promise<void>;
@@ -50,21 +53,34 @@ export function runSlack(options: SlackRuntimeOptions = {}): SlackRuntime {
     botTrouble = null;
     options.onChange?.();
   };
+  /** Slack's code for the last pop-up it wouldn't open with working tokens. */
+  let popupError: string | null = null;
+  const setPopupError = (code: string | null) => {
+    if (popupError === code) return;
+    popupError = code;
+    options.onChange?.();
+  };
   const watched = (api: SlackApi, token: string): SlackApi => {
-    const note = <A extends unknown[]>(call: (...args: A) => Promise<void>) => async (...args: A) => {
+    const note = <A extends unknown[]>(call: (...args: A) => Promise<void>, opens: boolean) => async (...args: A) => {
       try {
         await call(...args);
-        if (token === botToken) clearBotTrouble();
+        if (token !== botToken) return;
+        clearBotTrouble();
+        if (opens) setPopupError(null);
       } catch (error) {
-        if (error instanceof SlackApiError && DEAD_TOKEN.has(error.code) && token === botToken) {
-          const { problem, fix } = explainSlackError(error.code, "bot");
-          botTrouble = `${problem} ${fix}`;
-          options.onChange?.();
+        if (error instanceof SlackApiError && token === botToken) {
+          if (DEAD_TOKEN.has(error.code)) {
+            const { problem, fix } = explainSlackError(error.code, "bot");
+            botTrouble = `${problem} ${fix}`;
+            options.onChange?.();
+          } else if (opens && !PASSING.has(error.code) && !error.code.startsWith("HTTP ")) {
+            setPopupError(/^[a-z0-9_]{1,60}$/.test(error.code) ? error.code : "unknown_error");
+          }
         }
         throw error;
       }
     };
-    return { openView: note(api.openView), updateView: note(api.updateView), permalink: api.permalink };
+    return { openView: note(api.openView, true), updateView: note(api.updateView, false), permalink: api.permalink };
   };
 
   const app = createSlackApp({
@@ -115,11 +131,12 @@ export function runSlack(options: SlackRuntimeOptions = {}): SlackRuntime {
     },
     async accepted(box) {
       if (box === "bot") clearBotTrouble();
+      setPopupError(null);
       await this.reconcile();
     },
     connection() {
-      if (botTrouble !== null && last.state === "connected") return { state: "error", detail: botTrouble, since, token: "bot" };
-      return { state: last.state, detail: last.detail, since, token: last.state === "error" ? last.token ?? null : null };
+      if (botTrouble !== null && last.state === "connected") return { state: "error", detail: botTrouble, since, token: "bot", popupError: null };
+      return { state: last.state, detail: last.detail, since, token: last.state === "error" ? last.token ?? null : null, popupError: last.state === "connected" ? popupError : null };
     },
     stop() {
       stopped = true;

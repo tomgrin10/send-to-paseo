@@ -8,6 +8,7 @@ import {
   NEW_AGENT_TARGET,
   REPLY_MODE_LABELS,
   getSlack,
+  slackAppNames,
   updateSlack,
   type SlackConnection,
   type SlackReplyMode,
@@ -56,7 +57,7 @@ function connectionText(connection: SlackConnection, enabled: boolean, team: str
 
 function connectionTone(connection: SlackConnection, enabled: boolean, theme: PluginTheme): string {
   if (!enabled) return theme.colors.foregroundMuted;
-  if (connection.state === "connected") return theme.colors.statusSuccess;
+  if (connection.state === "connected") return connection.popupError === null ? theme.colors.statusSuccess : theme.colors.statusWarning;
   if (connection.state === "error") return theme.colors.statusDanger;
   return theme.colors.statusWarning;
 }
@@ -94,7 +95,7 @@ export function SlackSection<S extends Styles>({ hostId, theme, compact, styles,
   }
   const { config, connection, projects, agents } = data;
   const hasTokens = config.appTokenPreview !== null && config.botTokenPreview !== null;
-  const setupOpen = !hasTokens || connection.token !== null || (showSetup ?? (config.ownerUserId === null && config.pendingClaim === null));
+  const setupOpen = !hasTokens || connection.token !== null || (showSetup ?? (connection.popupError !== null || (config.ownerUserId === null && config.pendingClaim === null)));
   const project = projects.find((entry) => entry.id === config.defaultProjectId) ?? null;
   const newLabel = project === null ? "New agent (choose a project)" : `New agent in ${project.name}`;
   const targetLabel = config.defaultTarget === NEW_AGENT_TARGET
@@ -140,6 +141,12 @@ export function SlackSection<S extends Styles>({ hostId, theme, compact, styles,
             </Pressable>
           )}
         </View>
+      )}
+      {!hasTokens || connection.popupError === null ? null : (
+        <Text accessibilityRole="alert" style={{ ...styles.muted, color: c.foreground }}>
+          <Text style={{ color: c.statusWarning, fontWeight: "600" }}>Slack wouldn&apos;t open the last pop-up</Text>
+          {` (${connection.popupError}). Check that both tokens come from the same Slack app, "${slackAppNames(config.appName).appName}". If they don't, replace them below.`}
+        </Text>
       )}
       {setupOpen ? (
         <SlackSetup

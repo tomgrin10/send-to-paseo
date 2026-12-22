@@ -168,8 +168,9 @@ export function SlackSetup({ hostId, theme, compact, styles, config, connection,
   // Creating and pasting go together (nothing tells us the app was made until a token arrives); finished steps fold.
   const step = (id: "create" | "tokens" | "use", done: boolean, ready: boolean) => ({
     done,
-    open: shown[id] ?? (!done && ready),
-    ...(done ? { onToggle: () => setShown((all) => ({ ...all, [id]: !(all[id] ?? false) })) } : {}),
+    // A pop-up Slack wouldn't open: the tokens are what to check.
+    open: shown[id] ?? ((!done && ready) || (id === "tokens" && connection.popupError !== null)),
+    ...(done ? { onToggle: () => setShown((all) => ({ ...all, [id]: !(all[id] ?? (id === "tokens" && connection.popupError !== null)) })) } : {}),
     theme,
     styles,
   });

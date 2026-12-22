@@ -354,7 +354,9 @@ One failure mode that has already cost time elsewhere in this codebase's lineage
    (`apps.connections.open`, `auth.test`) before it's saved; the second good one turns Slack on, a replacement never
    does. The box sends it with a plain async call, never `useMutation` (React Query keeps the variables), and is emptied
    once Slack has answered, except for a temporary failure. Words, links, names and Slack's codes come from
-   `shared/slack-setup/` (vendored; Follow-up uses the same). A token refused later sets `connection.token`. The reply line (`replyLine`) names slack_send_message / slack_send_message_draft and tells the agent to look the
+   `shared/slack-setup/` (vendored; Follow-up uses the same). A token refused later sets `connection.token`;
+   a pop-up Slack won't open with working tokens sets `connection.popupError` (Slack's code, with the same-app check to
+   make), until one opens or a token is accepted. The reply line (`replyLine`) names slack_send_message / slack_send_message_draft and tells the agent to look the
    tool up if it isn't loaded (2.8.0-beta.3's first real send failed: the tool was reachable only through a CLI), and
    ends "If you can't post, say so in your final message."; `slack.postHint` ("How agents post to Slack", empty by
    default) replaces only the tool hint. Never put a real machine's CLI line in the repo; examples say "the acme-slack
@@ -485,7 +487,7 @@ the mock bridge.
 
 ```sh
 cd plugin
-npm run verify                           # typecheck + 74 server checks + 106 node tests (host-client, settings, main-agent, follow-up, daemon-connection, daemon-endpoint, attention, slack) + 10 agent-tools/chat + 1 native-tools; never touches ~/.config/gh
+npm run verify                           # typecheck + 74 server checks + 107 node tests (host-client, settings, main-agent, follow-up, daemon-connection, daemon-endpoint, attention, slack) + 10 agent-tools/chat + 1 native-tools; never touches ~/.config/gh
 paseo plugin reload send-to-paseo && paseo plugin ls   # needs PASEO_PASSWORD on an authed daemon
 paseo plugin logs send-to-paseo          # expect the three dependency self-check lines, no stack traces
 time paseo plugin reload send-to-paseo   # must finish in seconds, twice — proves no reload hang

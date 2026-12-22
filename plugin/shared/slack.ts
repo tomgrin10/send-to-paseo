@@ -312,6 +312,11 @@ export const SlackConnectionSchema = z.object({
   since: z.string().nullable(),
   /** The token Slack stopped accepting, when that is the reason. */
   token: z.enum(["app", "bot"]).nullable().default(null),
+  /**
+   * Slack's code when it wouldn't open the last pop-up though both tokens work. Two tokens from different apps are one
+   * cause to check (each passes on its own); Slack documents no code for that, so nothing here claims it.
+   */
+  popupError: z.string().nullable().default(null),
 });
 
 export const SlackTokenBoxSchema = z.enum(["app", "bot"]);
