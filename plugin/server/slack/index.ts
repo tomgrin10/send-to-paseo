@@ -1,4 +1,4 @@
-import type { SlackConnection } from "../../shared/slack";
+import type { SlackConnection, SlackTokenBox } from "../../shared/slack";
 import { settings } from "../settings";
 import { explainSlackError } from "../../shared/slack-setup/index.mjs";
 import { SlackApiError, slackApi, type SlackApi } from "./api";
@@ -17,6 +17,8 @@ const DEAD_TOKEN = new Set(["invalid_auth", "not_authed", "account_inactive", "t
 export interface SlackRuntime {
   /** Re-reads settings and starts, keeps or stops the connection to match. */
   reconcile(): Promise<void>;
+  /** Slack just accepted this pasted token, even if it's the one already saved. */
+  accepted(box: SlackTokenBox): Promise<void>;
   connection(): SlackConnection;
   stop(): void;
 }
@@ -41,12 +43,18 @@ export function runSlack(options: SlackRuntimeOptions = {}): SlackRuntime {
   let last: SlackSocketState = { state: "off", detail: null };
   let stopped = false;
   let botToken: string | null = null;
-  /** Slack stopped accepting the bot token (revoked, app removed): said until a new one is saved. */
+  /** Slack stopped accepting the bot token (revoked, app removed): said until Slack takes one again. */
   let botTrouble: string | null = null;
+  const clearBotTrouble = () => {
+    if (botTrouble === null) return;
+    botTrouble = null;
+    options.onChange?.();
+  };
   const watched = (api: SlackApi, token: string): SlackApi => {
     const note = <A extends unknown[]>(call: (...args: A) => Promise<void>) => async (...args: A) => {
       try {
         await call(...args);
+        if (token === botToken) clearBotTrouble();
       } catch (error) {
         if (error instanceof SlackApiError && DEAD_TOKEN.has(error.code) && token === botToken) {
           const { problem, fix } = explainSlackError(error.code, "bot");
@@ -89,7 +97,7 @@ export function runSlack(options: SlackRuntimeOptions = {}): SlackRuntime {
     async reconcile() {
       if (stopped) return;
       const { slack } = await settings.read();
-      if (slack.botToken !== botToken) botTrouble = null;
+      if (slack.botToken !== botToken) clearBotTrouble();
       botToken = slack.botToken;
       if (socket === null) {
         last = slack.enabled ? { state: "error", detail: "This Paseo runs a Node without WebSocket (needs Node 22 or newer)." } : { state: "off", detail: null };
@@ -104,6 +112,10 @@ export function runSlack(options: SlackRuntimeOptions = {}): SlackRuntime {
         return;
       }
       socket.start(slack.appToken);
+    },
+    async accepted(box) {
+      if (box === "bot") clearBotTrouble();
+      await this.reconcile();
     },
     connection() {
       if (botTrouble !== null && last.state === "connected") return { state: "error", detail: botTrouble, since, token: "bot" };

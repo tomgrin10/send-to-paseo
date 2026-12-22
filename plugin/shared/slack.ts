@@ -64,7 +64,7 @@ export const SLACK_MANIFEST = {
 
 export const SLACK_MANIFEST_TEXT = JSON.stringify(SLACK_MANIFEST, null, 2);
 
-const BASE_NAME = "Send to Paseo";
+export const BASE_NAME = "Send to Paseo";
 
 /**
  * Each teammate makes their own app, and every installed app's shortcut shows in every member's message menu, so the

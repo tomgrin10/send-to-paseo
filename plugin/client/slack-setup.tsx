@@ -4,7 +4,7 @@ import { copyText, useToast } from "@getpaseo/plugin/client/react-native";
 import { ExternalLink } from "@getpaseo/plugin/client/ui";
 import React, { useRef, useState } from "react";
 import { ActivityIndicator, Pressable, Text, TextInput, View } from "react-native";
-import { pasteSlackToken, slackCreateUrl, slackManifestText, slackSetupSteps, type SlackConfig, type SlackConnection, type SlackTokenBox } from "../shared/slack";
+import { BASE_NAME, pasteSlackToken, slackCreateUrl, slackManifestText, slackSetupSteps, type SlackConfig, type SlackConnection, type SlackTokenBox } from "../shared/slack";
 import { appPages, explainSlackError, readToken } from "../shared/slack-setup/index.mjs";
 import { tabular, tint } from "./theme";
 
@@ -180,17 +180,20 @@ export function SlackSetup({ hostId, theme, compact, styles, config, connection,
       <Step n={1} title="Create your Slack app" {...step("create", steps.created, true)}>
         <View style={{ gap: 4 }}>
           <Text style={styles.muted}>Name on the app</Text>
-          <TextInput
-            value={owner}
-            onChangeText={setName}
-            onBlur={() => { if (name !== null && name !== config.appName) saveName(name); }}
-            placeholder="Your name"
-            placeholderTextColor={c.foregroundMuted}
-            autoCorrect={false}
-            maxLength={40}
-            style={[styles.input, { maxWidth: 260 }]}
-            accessibilityLabel="Name on the Slack app"
-          />
+          <View style={styles.row}>
+            <Text style={styles.body}>{`${BASE_NAME} ·`}</Text>
+            <TextInput
+              value={owner}
+              onChangeText={setName}
+              onBlur={() => { if (name !== null && name !== config.appName) saveName(name); }}
+              placeholder="Your name"
+              placeholderTextColor={c.foregroundMuted}
+              autoCorrect={false}
+              maxLength={40}
+              style={[styles.input, { flex: 1, maxWidth: 220 }]}
+              accessibilityLabel="Name on the Slack app"
+            />
+          </View>
         </View>
         <View style={{ flexDirection: "row" }}>
           <ExternalLink href={slackCreateUrl(owner)} accessibilityLabel="Create your Slack app">

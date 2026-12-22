@@ -272,7 +272,7 @@ export default function contribute(server: PluginServerContext) {
   server.handle(pasteSlackToken, async ({ serverId, box, text }) => {
     await requireServerTarget(serverId);
     const result = await pasteToken(box, text, { fetch, read: async () => (await settings.read()).slack, save: async (patch) => (await settings.updateSlack(patch)).slack });
-    if (result.saved !== null) await slack.reconcile();
+    if (result.saved !== null) await slack.accepted(result.saved);
     const current = await settings.read();
     const suggested = current.slack.appName === null ? appNameFromGitUser(await readGitUserName()) : null;
     return { ...result, config: slackConfig(current.slack, suggested), connection: slack.connection() };

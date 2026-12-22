@@ -1112,7 +1112,7 @@ test("the whole setup against a stand-in Slack: two pastes connect it; a bot tok
   await m.settings.updateSlack({ enabled: false, appToken: null, botToken: null, ownerUserId: "U0ALICE" });
   const runtime = m.runSlack({ fetch, WebSocket: slack.FakeWebSocket, paseo: { targets: async (publish) => publish(NO_TARGETS), send: async () => {}, recordFailure: async () => {} } });
   const deps = { fetch, read: async () => (await m.settings.read()).slack, save: async (patch) => (await m.settings.updateSlack(patch)).slack };
-  const paste = async (box, text) => { const r = await m.pasteToken(box, text, deps); await runtime.reconcile(); return r; };
+  const paste = async (box, text) => { const r = await m.pasteToken(box, text, deps); if (r.saved !== null) await runtime.accepted(r.saved); return r; };
   await paste("app", APP);
   assert.equal(slack.sockets.length, 0);
   await paste("bot", BOT);
@@ -1125,7 +1125,15 @@ test("the whole setup against a stand-in Slack: two pastes connect it; a bot tok
   assert.equal(runtime.connection().token, "bot");
   assert.match(runtime.connection().detail, /no longer works\. Reinstall/);
   assert.doesNotMatch(runtime.connection().detail, /xoxb-1/);
+  // Slack takes the same token again (the app was approved or reinstated): pasted again, then on its own.
+  await paste("bot", BOT);
+  assert.deepEqual([runtime.connection().state, runtime.connection().token], ["connected", null]);
+  ws.message({ ...shortcut(), envelope_id: "e-again" });
+  await waitFor(() => runtime.connection().state === "error");
   revoked = false;
+  ws.message({ ...shortcut(), envelope_id: "e-works" });
+  await waitFor(() => runtime.connection().state === "connected");
+  assert.equal(runtime.connection().token, null);
   await paste("bot", `${BOT}2`);
   assert.deepEqual([runtime.connection().state, runtime.connection().token], ["connected", null]);
   runtime.stop();
