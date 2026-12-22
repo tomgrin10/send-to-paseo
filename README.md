@@ -80,7 +80,9 @@ extension: it works from the Slack desktop app and your phone, with no browser o
 
 On any Slack message, open the **⋯** menu (long-press on a phone) and choose **Send to Paseo**. A small form opens:
 
-- **Send to**: a new agent, or one of your recent agents.
+- **Send to**: a new agent, or any workspace. Type part of its name, branch, project or agent; small typos are fine.
+  With [Follow-up](https://github.com/tomgrin10/paseo-follow-up) installed, a PR number or title or a linked issue
+  finds it too. The message goes to the workspace's main agent.
 - **Project**: where a new agent starts. Your default project is picked for you; choose another for this message if
   you like.
 - **Instruction**: what you want done. Leave it empty for "Do what's asked and reply in the thread".

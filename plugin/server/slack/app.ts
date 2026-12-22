@@ -15,9 +15,9 @@ import {
   sendView,
   waitingView,
   BLOCK,
-  type ProjectOption,
   type TargetOptions,
 } from "./views";
+import { EMPTY_TARGETS, targetSuggestions } from "./targets";
 
 /**
  * What a Slack interaction does. Pure of I/O: everything it touches comes in through `deps`, so the tests drive it
@@ -55,8 +55,11 @@ export interface SlackAppDeps {
   requestClaim(claim: Omit<SlackClaim, "requestedAt">): Promise<"owner" | "owned" | "pending" | "pending-other">;
   /** Null when there is no bot token. */
   api(): SlackApi | null;
-  /** The "Send to" choices. Must answer fast: the trigger_id is only good for 3 s. */
-  targets(): Promise<TargetOptions>;
+  /**
+   * Reads what the modal can send to. Calls `publish` as soon as Paseo has answered and again once Follow-up has added
+   * to it, and settles when there is nothing more to come.
+   */
+  targets(publish: (options: TargetOptions) => void): Promise<void>;
   send(input: SlackSendInput): Promise<void>;
   recordFailure(input: SlackSendInput, error: Error): Promise<void>;
   log(line: string): void;
@@ -75,6 +78,8 @@ interface Interaction {
 }
 
 const TARGETS_BUDGET_MS = 1_500;
+/** With a list from an earlier modal there is something to open with; the fresh one lands while the owner reads. */
+const KNOWN_TARGETS_BUDGET_MS = 400;
 
 function str(value: unknown): string | null {
   return typeof value === "string" && value !== "" ? value : null;
@@ -82,10 +87,11 @@ function str(value: unknown): string | null {
 
 export function createSlackApp(deps: SlackAppDeps): (envelope: SlackEnvelope) => EnvelopeReply | undefined {
   /**
-   * The project list the last modal opened with, and the owner last read: a typed search (`block_suggestion`) must be
-   * answered in its ack, so it can't wait for Paseo or the settings file.
+   * What the last modal can send to, and the owner last read: a typed search (`block_suggestion`) must be answered in
+   * its ack, so it can't wait for Paseo, Follow-up or the settings file. Refreshed when a modal opens, never per key.
    */
-  let projects: ProjectOption[] = [];
+  let options: TargetOptions = { targets: EMPTY_TARGETS, projects: [] };
+  let loads = 0;
   let knownOwner: string | null = null;
   const readSettings = async (): Promise<SlackOwnerSettings> => {
     const current = await deps.readSettings();
@@ -95,20 +101,26 @@ export function createSlackApp(deps: SlackAppDeps): (envelope: SlackEnvelope) =>
   const modal = (ref: SlackMessageRef, targets: TargetOptions, current: SlackOwnerSettings) =>
     sendView({ ref, targets, defaultTarget: current.defaultTarget, defaultProjectId: current.defaultProjectId, replyMode: current.replyMode });
 
-  /** The targets, or just "New agent" when the daemon is slow: an expired trigger_id would lose the modal. */
+  /** Refreshes `options`; a load that a newer one overtook changes nothing. A failed one keeps what was there. */
+  async function refresh(): Promise<void> {
+    const load = ++loads;
+    try {
+      await deps.targets((next) => { if (load === loads) options = next; });
+    } catch (error) {
+      deps.log(`[send-to-paseo] Slack: couldn't read the workspaces: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+
+  /** What to open the modal with: the fresh answer, or what's there when Paseo is slow (an expired trigger_id would lose the modal). */
   async function targetsInTime(): Promise<TargetOptions> {
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const fallback = new Promise<TargetOptions>((resolve) => {
-      timer = setTimeout(() => resolve({ newLabel: "New agent", agents: [], projects }), TARGETS_BUDGET_MS);
+    const budget = new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, options.targets.rows.size > 0 ? KNOWN_TARGETS_BUDGET_MS : TARGETS_BUDGET_MS);
       timer.unref?.();
     });
-    try {
-      const answer = await Promise.race([deps.targets().catch(() => ({ newLabel: "New agent", agents: [], projects })), fallback]);
-      if (answer.projects !== undefined && answer.projects.length > 0) projects = answer.projects;
-      return answer;
-    } finally {
-      clearTimeout(timer);
-    }
+    await Promise.race([refresh(), budget]);
+    clearTimeout(timer);
+    return options;
   }
 
   async function sendAndReport(input: SlackSendInput, api: SlackApi, triggerId: string | null): Promise<void> {
@@ -207,10 +219,15 @@ export function createSlackApp(deps: SlackAppDeps): (envelope: SlackEnvelope) =>
     if (payload.type === "block_actions" && (payload.actions ?? []).some((action) => action.action_id === CLAIM_ACTION_ID)) {
       return { after: () => onClaim(payload) };
     }
-    if (payload.type === "block_suggestion" && payload.action_id === BLOCK.project) {
-      // Only the owner's modal asks; answered from the list that modal opened with.
-      const mine = knownOwner !== null && str(payload.user?.id) === knownOwner;
-      return { ack: { options: mine ? projectSuggestions(projects, typeof payload.value === "string" ? payload.value : "") : [] } };
+    if (payload.type === "block_suggestion" && (payload.action_id === BLOCK.project || payload.action_id === BLOCK.target)) {
+      const userId = str(payload.user?.id);
+      const query = typeof payload.value === "string" ? payload.value : "";
+      // Only the owner's modal gets answers.
+      const mine = knownOwner !== null && userId === knownOwner;
+      const found = !mine ? [] : payload.action_id === BLOCK.project ? projectSuggestions(options.projects, query) : targetSuggestions(options.targets, query);
+      // A modal left open across a plugin reload: nothing in memory yet, so read it now for the next key.
+      const cold = knownOwner === null || (mine && loads === 0);
+      return { ack: { options: found }, ...(cold ? { after: async () => { if ((await readSettings()).ownerUserId === userId && loads === 0) await refresh(); } } : {}) };
     }
     if (payload.type === "view_submission" && payload.view?.callback_id === SEND_VIEW_ID) {
       const submission = readSubmission(payload.view);

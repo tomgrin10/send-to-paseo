@@ -343,11 +343,10 @@ One failure mode that has already cost time elsewhere in this codebase's lineage
    channel, team, owner) come from the shortcut payload itself (`message.user_profile`, `channel.name`, `team.domain`,
    the claimer's `username`), never from a `users:read` call; ids stay alongside for the agent and are the fallback.
    An existing agent is looked
-   up by id (`findSlackAgent`), never from the modal's list of 20. Sends reuse `withPaseo`, the provider/profile/mode defaults and Recent sends (`origin: "slack"`), and read
+   up by id (`findSlackAgent`), never from the modal's list. Sends reuse `withPaseo`, the provider/profile/mode defaults and Recent sends (`origin: "slack"`), and read
    nothing from pairing, the bridge token or the HTTP listener: it works with the extension absent. New agents get
    a `branch-off` worktree in the project the modal's project field picked (default `slack.defaultProjectId`;
-   projects labelled and sorted as Paseo's New workspace screen does; up to 100 a static_select, more a searchable
-   external_select answered from the list that modal opened with; a new agent with no project is a field error, and
+   projects labelled and sorted as Paseo's New workspace screen does; a new agent with no project is a field error, and
    skip-the-modal with no default project opens the modal) (Paseo names it); an existing agent is steered. Both tokens
    live in `settings.json` (0600), never logged, previews only over RPC. The reply line (`replyLine`) names slack_send_message / slack_send_message_draft and tells the agent to look the
    tool up if it isn't loaded (2.8.0-beta.3's first real send failed: the tool was reachable only through a CLI), and
@@ -357,6 +356,22 @@ One failure mode that has already cost time elsewhere in this codebase's lineage
    (`post`: the agent answers as the user with the user's own Slack tools) in `shared/slack.ts`; changing it is one
    line. `server/slack.test.mjs` (fake WebSocket and fetch, plus Node's real WebSocket against a local stand-in; no
    slack.com in CI).
+
+10. **Invariant: the Slack modal searches like Follow-up (slack-search-is-the-family-search).** "Send to" and "Project"
+   are `external_select`s, so the plugin matches the words, not Slack (a `static_select` is filtered by Slack on the
+   option's text alone). `server/slack/targets.ts` builds one document per live workspace, plus one per extra root
+   agent, and ranks them with `shared/workspace-search/` (vendored from the kit: Follow-up's matcher and ranking) and
+   `shared/layout-swap/`. Never write a second matcher or order here; change the kit. A workspace's row sends to its
+   main agent (Follow-up's `mainAgentId`, else `selectMainAgent`); a workspace with no root agent is
+   `workspace:<id>` and starts one there, unless one has started by the time of the send. The row leads with the
+   workspace's name; `description` says why it matched when the name doesn't show it. Every option text and
+   description is 1 to 75 characters and an answer at most 100 options, or Slack drops the whole answer. New agent is
+   always in the answer: first with nothing typed or while typing "new agent", else last.
+   A `block_suggestion` must be answered in its ack, so it reads an index in memory (`app.ts` `options`), refreshed
+   when a modal opens and never per key, for the owner only. `targetReader` (`send.ts`) publishes Paseo's part first,
+   then again with Follow-up's (`follow.list` and `follow.linked-index`, the reads its Home uses). Follow-up absent
+   means Paseo's fields only; slow or starting up keeps its last answer. Agents are read across every page
+   (`listLiveAgents`): most are subagents, so one page holds only a few root agents.
 
 There are no `setInterval`s in the plugin server, and there must not be: the rate-limit window
 is pruned lazily on each request precisely because a live timer in this subprocess is what hangs
@@ -464,7 +479,7 @@ the mock bridge.
 
 ```sh
 cd plugin
-npm run verify                           # typecheck + 74 server checks + 88 node tests (host-client, settings, main-agent, follow-up, daemon-connection, daemon-endpoint, attention, slack) + 10 agent-tools/chat + 1 native-tools; never touches ~/.config/gh
+npm run verify                           # typecheck + 74 server checks + 99 node tests (host-client, settings, main-agent, follow-up, daemon-connection, daemon-endpoint, attention, slack) + 10 agent-tools/chat + 1 native-tools; never touches ~/.config/gh
 paseo plugin reload send-to-paseo && paseo plugin ls   # needs PASEO_PASSWORD on an authed daemon
 paseo plugin logs send-to-paseo          # expect the three dependency self-check lines, no stack traces
 time paseo plugin reload send-to-paseo   # must finish in seconds, twice — proves no reload hang

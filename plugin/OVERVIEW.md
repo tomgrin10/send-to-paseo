@@ -14,8 +14,8 @@ talks to.
   in that workspace. The Send to Paseo screen lists recent sends, each one opening its agent.
 - **With Follow-up**, the pull request page shows which workspace owns it and what it needs, and the button says when
   it's your turn (**Merge ready**, **Asks you**, **Conflict**). A failed send shows in Follow-up's Needs you.
-- **From Slack, too.** Turn on Slack and a Slack message's **⋯** menu gets **Send to Paseo**: pick a new agent or a
-  recent one, add an instruction, and the agent answers in the thread as you (or drafts it, or stays quiet). Works
+- **From Slack, too.** Turn on Slack and a Slack message's **⋯** menu gets **Send to Paseo**: pick a new agent or
+  search any workspace, add an instruction, and the agent answers in the thread as you (or drafts it, or stays quiet). Works
   from the Slack desktop app with no browser; the plugin connects to Slack over Socket Mode. Off by default.
 - **Several machines.** One bridge beside the browser can forward sends to other Paseo machines over HTTPS, for example
   on your tailnet with Tailscale Serve.

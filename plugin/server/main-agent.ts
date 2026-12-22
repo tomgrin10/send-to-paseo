@@ -14,7 +14,7 @@ function timestamp(value: string | null | undefined): number {
   return Number.isNaN(parsed) ? 0 : parsed;
 }
 
-function isRoot(agent: ListedAgent): boolean {
+export function isRoot(agent: ListedAgent): boolean {
   return !(agent.labels[PARENT_AGENT_LABEL] ?? "").trim();
 }
 
@@ -81,15 +81,23 @@ export function selectMainAgent(
  * Fetch active agents in the project, following pagination rather than
  * assuming the daemon's first page contains this workspace's older main agent.
  */
-export async function listProjectAgents(
+export function listProjectAgents(
   paseo: PaseoApi,
   projectId: string,
+): Promise<ListedAgent[]> {
+  return listLiveAgents(paseo, { projectKeys: [projectId] });
+}
+
+/** Every agent that isn't archived, newest first. Most are subagents, so one page holds only a few root agents. */
+export async function listLiveAgents(
+  paseo: PaseoApi,
+  filter: { projectKeys?: string[] } = {},
 ): Promise<ListedAgent[]> {
   const agents: ListedAgent[] = [];
   let cursor: string | undefined;
   for (let page = 0; page < MAX_PAGES; page += 1) {
     const result = await paseo.agents.list({
-      filter: { includeArchived: false, projectKeys: [projectId] },
+      filter: { includeArchived: false, ...filter },
       sort: [{ key: "updated_at", direction: "desc" }],
       page: { limit: PAGE_SIZE, ...(cursor === undefined ? {} : { cursor }) },
     });

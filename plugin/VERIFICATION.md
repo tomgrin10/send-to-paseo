@@ -1,5 +1,18 @@
 # Verification log — `send-to-paseo` plugin
 
+## 2026-12-22 — Slack "Send to" searches like Follow-up
+
+`npm run verify`: 74 server checks, 99 node tests (53 in `server/slack.test.mjs`). New: more rows than Slack
+takes in one answer; a workspace found by name, branch, PR title and number, settled PR, linked item, agent, project and
+goal, each saying why; a typo, two words across fields, the wrong keyboard layout, a wrong number finding nothing; long
+titles within Slack's 75 characters with the matched word still shown; several root agents, subagents, a workspace with
+no agent; New agent's place; Follow-up missing, slow, starting up and answering nonsense; another Slack user getting
+nothing; an overtaken load; a modal left open across a reload.
+
+The vendored ranking was compared with Follow-up's own `search` on 400 generated sets of 40 documents: identical.
+Also run read-only against a live Paseo and Follow-up: every sampled field found its workspace, no option was outside
+Slack's limits, and a typed search took a small fraction of Slack's 3 seconds. Not tested: Slack's own rendering.
+
 ## 2026-12-21 — project picker in the Slack modal
 
 Tests first: the four new tests in `server/slack.test.mjs` failed on main (no project field), then passed. `npm run

@@ -1,12 +1,15 @@
 import type { PluginHandlerContext } from "@getpaseo/plugin/server";
 import { LABEL_ORIGIN, buildAgentDeepLink } from "../../shared/contracts";
 import { NEW_AGENT_TARGET, channelLabel, composeSlackPrompt, slackAgentTitle } from "../../shared/slack";
-import { requireServerId, withPaseo } from "../daemon";
+import { invokePlugin, requireServerId, withPaseo } from "../daemon";
 import { isDryRun } from "../send";
 import { profileProviderId, resolveDefaultMode, resolveDefaultProvider, resolveSelectedProfile } from "../resolve";
 import { settings } from "../settings";
 import type { SlackSendInput } from "./app";
-import { sortProjects, type TargetOptions } from "./views";
+import { agentDisplayTitle, isRoot, listLiveAgents, listProjectAgents, selectMainAgent, type ListedAgent } from "../main-agent";
+import { pluginCaller, type CallPlugin } from "../call-plugin/index";
+import { sortProjects, type ProjectOption, type TargetOptions } from "./views";
+import { WORKSPACE_TARGET, buildTargets, readFollowIndex, type FollowIndex, type TargetWorkspace } from "./targets";
 
 /**
  * A Slack message into Paseo, on the same machinery as a PR send: the one held daemon connection (`withPaseo`), the
@@ -27,6 +30,7 @@ const READY_TIMEOUT_MS = 60_000;
 const READY_POLL_MS = 750;
 const PARENT_AGENT_LABEL = "paseo.parent-agent-id";
 const AGENT_OPTIONS = 20;
+const WORKSPACE_PAGES = 10;
 
 function projectName(project: PaseoProject): string {
   return project.projectCustomName ?? project.projectDisplayName;
@@ -40,17 +44,26 @@ export async function listSlackProjects(): Promise<{ id: string; name: string }[
   });
 }
 
-/** Recent root agents, newest first, labelled "<title> · <workspace>". Subagents are never offered. */
+/** The settings screen's agents: the most recent root agents, labelled "<title> · <workspace>". Subagents are never offered. */
 export async function listSlackAgents(paseo: PaseoApi): Promise<{ id: string; label: string }[]> {
-  const result = await paseo.agents.list({
-    filter: { includeArchived: false },
-    sort: [{ key: "updated_at", direction: "desc" }],
-    page: { limit: 100 },
+  const [agents, workspaces] = await Promise.all([listLiveAgents(paseo), listWorkspaces(paseo)]);
+  const names = new Map(workspaces.map((workspace) => [workspace.id, workspace.name]));
+  return agents.filter((agent) => agent.archivedAt == null && isRoot(agent)).slice(0, AGENT_OPTIONS).map((agent) => {
+    const where = names.get(agent.workspaceId ?? "");
+    return { id: agent.id, label: where ? `${agentDisplayTitle(agent)} · ${where}` : agentDisplayTitle(agent) };
   });
-  return result.entries
-    .filter((entry) => eligible(entry.agent))
-    .slice(0, AGENT_OPTIONS)
-    .map((entry) => ({ id: entry.agent.id, label: agentLabel(entry.agent, entry.project) }));
+}
+
+async function listWorkspaces(paseo: PaseoApi): Promise<PaseoWorkspace[]> {
+  const workspaces: PaseoWorkspace[] = [];
+  let cursor: string | undefined;
+  for (let page = 0; page < WORKSPACE_PAGES; page += 1) {
+    const result = await paseo.workspaces.list({ page: { limit: 200, ...(cursor === undefined ? {} : { cursor }) } });
+    workspaces.push(...result.entries);
+    cursor = result.pageInfo.nextCursor ?? undefined;
+    if (!result.pageInfo.hasMore || cursor === undefined) break;
+  }
+  return workspaces;
 }
 
 type AgentSnapshot = { id: string; title?: string | null; archivedAt?: string | null; labels: Record<string, string> };
@@ -80,18 +93,43 @@ export async function findSlackAgent(
   return { id: found.agent.id, label: agentLabel(found.agent, found.project) };
 }
 
-/** The modal's "Send to" choices. */
-/** The modal's "Send to" choices and the projects a new agent can start in (labelled as Paseo labels them). */
-export async function slackTargets(): Promise<TargetOptions> {
-  return withPaseo(async (paseo) => {
-    const [projects, agents] = await Promise.all([paseo.projects.list(), listSlackAgents(paseo)]);
-    return {
-      newLabel: "New agent",
-      agents,
-      projects: sortProjects(projects.projects.map((project) => ({ id: project.projectId, name: projectName(project) }))),
-    };
-  });
+interface PaseoTargets {
+  workspaces: readonly TargetWorkspace[];
+  agents: readonly ListedAgent[];
+  projects: ProjectOption[];
 }
+
+/**
+ * Reads everything the modal can send to: Paseo's answer first, then again with what Follow-up adds (PRs, linked items,
+ * goals and main agents, over the reads its own Home uses). Follow-up is optional: absent means the search covers what
+ * Paseo knows; couldn't-ask (slow, restarting) keeps its last answer and never reads as "nothing".
+ */
+export function targetReader(readPaseo: () => Promise<PaseoTargets>, ask: CallPlugin): (publish: (options: TargetOptions) => void) => Promise<void> {
+  let last: FollowIndex | null = null;
+  const readFollowUp = async (): Promise<FollowIndex | null> => {
+    const [list, linked] = await Promise.all([ask("follow-up", "follow.list", {}), ask("follow-up", "follow.linked-index", {})]);
+    if (list.status === "absent") return null;
+    if (list.status === "unknown") return last;
+    return readFollowIndex(list.value, linked.status === "ok" ? linked.value : null) ?? last;
+  };
+  return async (publish) => {
+    const following = readFollowUp().catch(() => last);
+    const { workspaces, agents, projects } = await readPaseo();
+    publish({ targets: buildTargets(workspaces, agents, last), projects });
+    const follow = await following;
+    if (follow === last) return;
+    last = follow;
+    publish({ targets: buildTargets(workspaces, agents, follow), projects });
+  };
+}
+
+export const slackTargets = targetReader(
+  () => withPaseo(async (paseo) => {
+    const [listed, agents, workspaces] = await Promise.all([paseo.projects.list(), listLiveAgents(paseo), listWorkspaces(paseo)]);
+    return { workspaces, agents, projects: sortProjects(listed.projects.map((project) => ({ id: project.projectId, name: projectName(project) }))) };
+  }),
+  pluginCaller(invokePlugin),
+);
 
 async function newWorkspace(paseo: PaseoApi, project: PaseoProject, title: string): Promise<{ workspace: PaseoWorkspace; handle: PaseoWorkspaceHandle }> {
   const handle = await paseo.workspaces.create({
@@ -119,6 +157,24 @@ function workspaceLabel(workspace: PaseoWorkspace): string {
   return workspace.name === "" ? workspace.id : workspace.name;
 }
 
+/** The provider, mode and thinking option a new agent gets: the selected profile's, else Paseo's defaults. */
+async function agentDefaults(paseo: PaseoApi): Promise<{ config: { provider: string; modeId?: string; thinkingOptionId?: string } }> {
+  const profile = await resolveSelectedProfile(paseo);
+  const provider = await resolveDefaultProvider(paseo, profile);
+  const modeId = await resolveDefaultMode(paseo, provider, { profile });
+  const thinkingOptionId = profileProviderId(profile) === provider ? (profile?.thinkingOptionId ?? null) : null;
+  return { config: { provider, ...(modeId === undefined ? {} : { modeId }), ...(thinkingOptionId === null ? {} : { thinkingOptionId }) } };
+}
+
+/** A workspace that had no agent when the modal opened. If it has one by now, that agent; never a second one beside it. */
+export async function workspaceTarget(paseo: PaseoApi, workspaceId: string): Promise<{ workspace: PaseoWorkspace; handle: PaseoWorkspaceHandle; agentId: string | null }> {
+  const handle = paseo.workspaces.ref(workspaceId);
+  const workspace = await handle.refresh().catch(() => null);
+  if (workspace === null || workspace.archivingAt) throw new Error("That workspace is archived or gone. Pick another one.");
+  const agents = await listProjectAgents(paseo, workspace.projectId);
+  return { workspace, handle, agentId: selectMainAgent(agents, workspaceId)?.id ?? null };
+}
+
 export async function sendSlackToPaseo(input: SlackSendInput): Promise<void> {
   const current = await settings.read();
   // The owner pressed the shortcut (only the owner can), so their Slack name labels the instructions.
@@ -130,7 +186,14 @@ export async function sendSlackToPaseo(input: SlackSendInput): Promise<void> {
   const outcome = await withPaseo(async (paseo, sendMessage) => {
     const serverId = await requireServerId();
     if (input.target !== NEW_AGENT_TARGET) {
-      const agent = await findSlackAgent(paseo as never, input.target);
+      const empty = input.target.startsWith(WORKSPACE_TARGET) ? await workspaceTarget(paseo, input.target.slice(WORKSPACE_TARGET.length)) : null;
+      if (empty !== null && empty.agentId === null) {
+        const start = await agentDefaults(paseo);
+        const made = dryRun ? null : await empty.handle.agents.create({ config: start.config, title, prompt, labels });
+        const agentId = made?.id ?? "agt_dryrun_slack";
+        return { agentId, workspaceLabel: workspaceLabel(empty.workspace), workspaceCreated: false, provider: start.config.provider, modeId: start.config.modeId ?? null, dispatch: "new" as const, deepLink: made === null ? null : buildAgentDeepLink({ serverId, agentId }), agentTitle: title };
+      }
+      const agent = await findSlackAgent(paseo as never, empty?.agentId ?? input.target);
       if (agent === null) throw new Error("That agent is archived or gone. Pick another one.");
       if (!dryRun) {
         if (sendMessage) await sendMessage(agent.id, prompt, { activeTurnBehavior: "steer" });
@@ -144,20 +207,13 @@ export async function sendSlackToPaseo(input: SlackSendInput): Promise<void> {
     if (projectId === null) throw new Error("Choose a project for the new agent.");
     const project = (await paseo.projects.list()).projects.find((entry) => entry.projectId === projectId);
     if (project === undefined) throw new Error("That project is no longer in Paseo. Choose another.");
-    const profile = await resolveSelectedProfile(paseo);
-    const provider = await resolveDefaultProvider(paseo, profile);
-    const modeId = await resolveDefaultMode(paseo, provider, { profile });
-    const thinkingOptionId = profileProviderId(profile) === provider ? (profile?.thinkingOptionId ?? null) : null;
+    const { config } = await agentDefaults(paseo);
+    const { provider, modeId } = config;
     if (dryRun) {
       return { agentId: `agt_dryrun_slack`, workspaceLabel: projectName(project), workspaceCreated: true, provider, modeId: modeId ?? null, dispatch: "new" as const, deepLink: null, agentTitle: title };
     }
     const { workspace, handle } = await newWorkspace(paseo, project, title);
-    const agent = await handle.agents.create({
-      config: { provider, ...(modeId === undefined ? {} : { modeId }), ...(thinkingOptionId === null ? {} : { thinkingOptionId }) },
-      title,
-      prompt,
-      labels,
-    });
+    const agent = await handle.agents.create({ config, title, prompt, labels });
     return { agentId: agent.id, workspaceLabel: workspaceLabel(workspace), workspaceCreated: true, provider, modeId: modeId ?? null, dispatch: "new" as const, deepLink: buildAgentDeepLink({ serverId, agentId: agent.id }), agentTitle: title };
   });
 
@@ -190,7 +246,7 @@ export async function recordFailedSlackSend(input: SlackSendInput, error: Error)
     origin: "slack",
     prLabel: `Slack ${channelLabel(input.ref.channelName) ?? input.ref.channelId}`,
     prUrl: input.permalink ?? "",
-    workspaceLabel: input.target === NEW_AGENT_TARGET ? "new agent" : input.target,
+    workspaceLabel: input.target === NEW_AGENT_TARGET ? "new agent" : input.target.replace(WORKSPACE_TARGET, ""),
     branch: null,
     agentId: null,
     deepLink: null,
