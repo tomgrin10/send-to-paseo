@@ -1,4 +1,4 @@
-// Vendored from paseo-plugin-kit v0.5.1-beta.3 (daemon-endpoint/index.mjs). Do not edit; change the kit and run `paseo-kit vendor daemon-endpoint <dir>`.
+// Vendored from paseo-plugin-kit v0.5.1-beta.4 (daemon-endpoint/index.mjs). Do not edit; change the kit and run `paseo-kit vendor daemon-endpoint <dir>`.
 // Where a plugin's own daemon connection goes, for every way Paseo can listen, and how it reports a failure.
 //
 // `daemon.listen` takes the forms Paseo's own `parseListenString` does: a socket path (`/...`, `~/...`, `unix://...`), a

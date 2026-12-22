@@ -93,19 +93,17 @@ Press **Send**. The agent gets the message, who wrote it and where, the thread t
 each clearly labelled ("Message from bob in #acme-ops", "Instructions from alice"). Its chat in Paseo opens on a From
 Slack card that shows the same.
 
-Want one click? Turn on **Skip the modal**: the shortcut then sends straight to your defaults.
+Want one click? Turn on **Skip the pop-up**: the shortcut then sends straight to your defaults.
 
 ### Set it up, once
 
-1. In Paseo, open **Send to Paseo → Slack → Setup and manifest**. Type your name in **Name on the app** and press
-   **Copy manifest**.
-2. At [api.slack.com/apps](https://api.slack.com/apps), choose **Create New App → From a manifest**, pick your
-   workspace, paste the manifest, and install the app. If your workspace requires admin approval for apps,
-   installing sends your admins a request.
-3. Copy the **Bot User OAuth Token** (`xoxb-…`, under OAuth & Permissions) and an **app-level token** with
-   `connections:write` (`xapp-…`, under Basic Information → App-Level Tokens). Paste both into the Slack section and
-   turn Slack on.
-4. Use the shortcut on any message and press **Use as me**, then press **Allow** in the Slack section in Paseo (the
+1. In Paseo, open **Send to Paseo → Slack** and press **Create your Slack app**. Slack opens with everything filled in,
+   named after you. Pick your workspace, press **Next**, then **Create**.
+2. Paste the app's two tokens: an **app-level token** with the scope `connections:write` (Basic Information → App-Level Tokens)
+   and the **Bot User OAuth Token** (OAuth & Permissions, after installing the app). Each is checked as you paste it, in
+   either box, and the second one connects. If your workspace requires admin approval for apps, installing sends your
+   admins a request.
+3. Use the shortcut on any message and press **Use as me**, then press **Allow** in the Slack section in Paseo (the
    sidebar item shows a dot while the request waits).
 
 The plugin connects to Slack from your machine (Socket Mode), so Slack never needs a public address for it. The app

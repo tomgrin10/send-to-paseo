@@ -8,8 +8,8 @@ import { PLUGIN_VERSION } from "../shared/contracts.ts";
 // primitives. No daemon, timers or plugin installation are needed.
 const require = createRequire(import.meta.url);
 const stubs = {
-  react: 'export const useMemo = f => f(); export const useState = v => [v, () => {}];',
-  "react-native": 'export const Platform = { OS: "web" }; export const ScrollView = "ScrollView", Text = "Text", View = "View", Pressable = "Pressable", TextInput = "TextInput", Switch = "Switch";',
+  react: 'export const useMemo = f => f(); export const useRef = (current) => ({ current }), useState = v => [v, () => {}];',
+  "react-native": 'export const Platform = { OS: "web" }; export const ScrollView = "ScrollView", Text = "Text", View = "View", Pressable = "Pressable", TextInput = "TextInput", Switch = "Switch", ActivityIndicator = "ActivityIndicator";',
   "@getpaseo/plugin/client": 'export const useHosts = () => []; export const useRpc = () => () => {}; export const getPaseoClient = () => {};',
   "@getpaseo/plugin/client/react-native": 'export const copyText = () => {}; export const useToast = () => ({});',
   "@getpaseo/plugin/client/ui": 'export const Icon = () => null; export const ExternalLink = () => null;',

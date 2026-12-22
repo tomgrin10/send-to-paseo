@@ -12,6 +12,8 @@
  * Tokens are never logged or put into a status detail.
  */
 
+import { explainSlackError } from "../../shared/slack-setup/index.mjs";
+
 export interface SlackWebSocketLike {
   send(data: string): void;
   close(code?: number, reason?: string): void;
@@ -37,7 +39,8 @@ export type SlackSocketState =
   | { state: "off"; detail: string | null }
   | { state: "connecting"; detail: string | null }
   | { state: "connected"; detail: null }
-  | { state: "error"; detail: string };
+  /** `token`: Slack refused the app-level token, so a new one is the fix. */
+  | { state: "error"; detail: string; token?: "app" };
 
 export interface SlackSocketDeps {
   fetch: typeof fetch;
@@ -53,12 +56,11 @@ export interface SlackSocketDeps {
 export const BACKOFF_MS = [1_000, 2_000, 4_000, 8_000, 16_000, 30_000, 60_000] as const;
 const OPEN_TIMEOUT_MS = 10_000;
 /** Errors from `apps.connections.open` that no retry will fix. */
-const FATAL = new Set(["invalid_auth", "not_authed", "account_inactive", "token_revoked", "not_allowed_token_type", "missing_scope"]);
+const FATAL = new Set(["invalid_auth", "not_authed", "account_inactive", "token_revoked", "token_expired", "not_allowed_token_type", "missing_scope"]);
 
 function fatalDetail(error: string): string {
-  if (error === "not_allowed_token_type") return "Slack refused the app-level token: it isn't an xapp- token.";
-  if (error === "missing_scope") return "The app-level token needs the connections:write scope.";
-  return `Slack rejected the app-level token (${error}). Paste a new one.`;
+  const { problem, fix } = explainSlackError(error, "app");
+  return `${problem} ${fix}`;
 }
 
 export class SlackSocket {
@@ -147,9 +149,9 @@ export class SlackSocket {
       if (body.ok !== true || typeof body.url !== "string") {
         const error = body.error ?? `HTTP ${response.status}`;
         if (FATAL.has(error)) {
-          this.deps.log(`[send-to-paseo] Slack: ${fatalDetail(error)}`);
+          this.deps.log(`[send-to-paseo] Slack refused the app-level token (${error})`);
           this.generation += 1;
-          this.setState({ state: "error", detail: fatalDetail(error) });
+          this.setState({ state: "error", detail: fatalDetail(error), token: "app" });
           return;
         }
         this.scheduleReconnect(`Slack didn't open a connection (${error}).`);
