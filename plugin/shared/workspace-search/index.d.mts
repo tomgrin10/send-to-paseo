@@ -1,4 +1,4 @@
-// Vendored from paseo-plugin-kit v0.5.1-beta.3 (workspace-search/index.d.mts). Do not edit; change the kit and run `paseo-kit vendor workspace-search <dir>`.
+// Vendored from paseo-plugin-kit v0.5.1-beta.4 (workspace-search/index.d.mts). Do not edit; change the kit and run `paseo-kit vendor workspace-search <dir>`.
 // Types for workspace-search/index.mjs (plain JS, so a standalone script can inline it).
 export type Token = { t: string; start: number; end: number };
 export type Range = [start: number, end: number];

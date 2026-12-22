@@ -1,4 +1,4 @@
-// Vendored from paseo-plugin-kit v0.5.1-beta.3 (workspace-search/index.mjs). Do not edit; change the kit and run `paseo-kit vendor workspace-search <dir>`.
+// Vendored from paseo-plugin-kit v0.5.1-beta.4 (workspace-search/index.mjs). Do not edit; change the kit and run `paseo-kit vendor workspace-search <dir>`.
 /**
  * The one search over workspaces in Tom's plugins: Follow-up's word matcher and ranking, so the same words find the
  * same workspaces in the same order wherever they're typed. A plugin builds the documents; this only matches and orders.

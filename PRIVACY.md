@@ -40,7 +40,8 @@ creditworthiness, lending, or purposes unrelated to the extension's single purpo
 
 The Paseo plugin can also receive Slack messages from a Slack message shortcut. It is off until the user turns it on
 in the plugin's settings and supplies tokens from a Slack app the user created. While it is on, the plugin connects
-from the user's machine to `slack.com` (Socket Mode) with those tokens. When the user chooses **Send to Paseo** on a
+from the user's machine to `slack.com` (Socket Mode) with those tokens. A token pasted in the settings is sent to
+`slack.com` once to check that it works, and the workspace's name is kept with it. When the user chooses **Send to Paseo** on a
 Slack message, the plugin receives that message's text, file names, author, channel and thread identifiers, opens a
 Slack dialog, asks Slack for the message's permalink, and passes them with the user's instruction to the user's own
 Paseo agent. Only the Slack user the user allowed in Paseo can send; a request to own the shortcut (that Slack user's id and

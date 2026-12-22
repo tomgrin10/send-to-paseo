@@ -1,8 +1,9 @@
 import { defineRpc } from "@getpaseo/plugin";
+import { SLACK_LIMITS, cleanName, createAppUrl, ownedName } from "./slack-setup/index.mjs";
 import { z } from "zod";
 
 /**
- * Send a Slack message to Paseo: a Slack message shortcut, over Socket Mode, opens a modal and starts or messages an
+ * Send a Slack message to Paseo: a Slack message shortcut, over Socket Mode, opens a pop-up and starts or messages an
  * agent with the message and its Slack metadata. Plugin-internal: nothing here touches CONTRACT.md or the extension.
  *
  * Pure values only, safe in both runtimes: the manifest the settings screen shows, the reply modes, the prompt the
@@ -63,21 +64,7 @@ export const SLACK_MANIFEST = {
 
 export const SLACK_MANIFEST_TEXT = JSON.stringify(SLACK_MANIFEST, null, 2);
 
-/**
- * Slack's manifest limits (docs.slack.dev/reference/app-manifest, read 2026-12-21): app name 35 characters, bot display
- * name 80, shortcut name 24. A name is trimmed to fit, never allowed to make an invalid manifest.
- */
-export const SLACK_LIMITS = { appName: 35, botDisplayName: 80, shortcutName: 24 } as const;
 const BASE_NAME = "Send to Paseo";
-
-/** The name part as typed, tidied: one line, single spaces. Empty means none. */
-export function cleanAppName(value: string | null): string {
-  return (value ?? "").replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim();
-}
-
-function fit(prefix: string, name: string, limit: number): string {
-  return `${prefix}${name.slice(0, Math.max(0, limit - prefix.length)).trim()}`;
-}
 
 /**
  * Each teammate makes their own app, and every installed app's shortcut shows in every member's message menu, so the
@@ -85,13 +72,11 @@ function fit(prefix: string, name: string, limit: number): string {
  * alice", else "Paseo · <name>").
  */
 export function slackAppNames(owner: string | null): { appName: string; botName: string; shortcutName: string } {
-  const name = cleanAppName(owner);
-  if (name === "") return { appName: BASE_NAME, botName: BASE_NAME, shortcutName: BASE_NAME };
-  const long = `${BASE_NAME} · ${name}`;
+  const long = ownedName(BASE_NAME, owner, SLACK_LIMITS.botDisplayName);
   return {
-    appName: fit(`${BASE_NAME} · `, name, SLACK_LIMITS.appName),
-    botName: fit(`${BASE_NAME} · `, name, SLACK_LIMITS.botDisplayName),
-    shortcutName: long.length <= SLACK_LIMITS.shortcutName ? long : fit("Paseo · ", name, SLACK_LIMITS.shortcutName),
+    appName: ownedName(BASE_NAME, owner, SLACK_LIMITS.appName),
+    botName: long,
+    shortcutName: long.length <= SLACK_LIMITS.shortcutName ? long : ownedName("Paseo", owner, SLACK_LIMITS.shortcutName),
   };
 }
 
@@ -115,16 +100,14 @@ export function slackManifestText(owner: string | null): string {
 
 /** The first word of a git `user.name`, as the suggested name; null when there is none. */
 export function appNameFromGitUser(userName: string | null): string | null {
-  const first = cleanAppName(userName).split(" ")[0] ?? "";
+  const first = cleanName(userName).split(" ")[0] ?? "";
   return first === "" ? null : first;
 }
 
-export const SLACK_SETUP_STEPS = [
-  "Create a Slack app at api.slack.com/apps: From a manifest, pick your workspace, paste the manifest below.",
-  "Install it to the workspace, then copy the Bot User OAuth Token (xoxb-…) from OAuth & Permissions. If your workspace requires admin approval for apps, installing sends your admins a request.",
-  "Under Basic Information → App-Level Tokens, generate one with connections:write and copy it (xapp-…).",
-  "Paste both tokens here and turn Slack on. Then use the shortcut on any message, press Use as me, and press Allow here in Paseo.",
-] as const;
+/** Slack's "create an app" page with this person's manifest filled in. */
+export function slackCreateUrl(owner: string | null): string {
+  return createAppUrl(slackManifest(owner));
+}
 
 /** A Slack message as the shortcut delivers it, trimmed to what the agent needs. */
 export const SlackMessageRefSchema = z.object({
@@ -327,7 +310,15 @@ export const SlackConnectionSchema = z.object({
   /** Why it is off or failing, in words; never a token. */
   detail: z.string().nullable(),
   since: z.string().nullable(),
+  /** The token Slack stopped accepting, when that is the reason. */
+  token: z.enum(["app", "bot"]).nullable().default(null),
 });
+
+export const SlackTokenBoxSchema = z.enum(["app", "bot"]);
+export type SlackTokenBox = z.infer<typeof SlackTokenBoxSchema>;
+/** Why a pasted token wasn't saved, for the box it belongs to; never the token or Slack's own code. */
+export const SlackTokenTroubleSchema = z.object({ box: SlackTokenBoxSchema, problem: z.string(), fix: z.string(), retry: z.boolean() });
+export type SlackTokenTrouble = z.infer<typeof SlackTokenTroubleSchema>;
 export type SlackConnection = z.infer<typeof SlackConnectionSchema>;
 
 export const SlackProjectOptionSchema = z.object({ id: z.string(), name: z.string() });
@@ -360,6 +351,10 @@ export const SlackConfigSchema = z.object({
   /** Previews only (`xapp…9fQk`); the tokens themselves never leave the server. */
   appTokenPreview: z.string().nullable(),
   botTokenPreview: z.string().nullable(),
+  /** The app's id, read from its app-level token: links go to that app's own pages. */
+  appId: z.string().nullable(),
+  /** The workspace the bot token belongs to; null until a token has been checked. */
+  teamName: z.string().nullable(),
   ownerUserId: z.string().nullable(),
   ownerTeamId: z.string().nullable(),
   ownerName: z.string().nullable(),
@@ -394,9 +389,8 @@ export const updateSlack = defineRpc({
   name: "send-to-paseo.slack.update",
   input: SurfaceTarget.extend({
     enabled: z.boolean().optional(),
-    /** Empty string clears. */
-    appToken: z.string().max(400).optional(),
-    botToken: z.string().max(400).optional(),
+    /** Forgets one token; a new one comes in through `send-to-paseo.slack.paste`, which checks it with Slack. */
+    removeToken: SlackTokenBoxSchema.optional(),
     defaultTarget: z.string().min(1).max(200).optional(),
     defaultProjectId: z.string().max(400).nullable().optional(),
     replyMode: SlackReplyModeSchema.optional(),
@@ -416,16 +410,29 @@ export const updateSlack = defineRpc({
   output: z.object({ config: SlackConfigSchema, connection: SlackConnectionSchema }),
 });
 
-/** `xapp-1-…` / `xoxb-…` shape checks, so a swapped paste says so instead of failing later. */
-export function slackTokenProblem(kind: "app" | "bot", value: string): string | null {
-  const token = value.trim();
-  if (token === "") return null;
-  if (/\s/.test(token)) return "A token has no spaces.";
-  if (kind === "app" && !token.startsWith("xapp-")) {
-    return token.startsWith("xoxb-") ? "That's the bot token. The app-level token starts with xapp-." : "The app-level token starts with xapp-.";
-  }
-  if (kind === "bot" && !token.startsWith("xoxb-")) {
-    return token.startsWith("xapp-") ? "That's the app-level token. The bot token starts with xoxb-." : "The bot token starts with xoxb-.";
-  }
-  return null;
+/** One pasted token: checked with Slack, put where it belongs and saved, or refused with why. */
+export const pasteSlackToken = defineRpc({
+  name: "send-to-paseo.slack.paste",
+  input: SurfaceTarget.extend({ box: SlackTokenBoxSchema, text: z.string().min(1).max(1_000) }),
+  output: z.object({
+    saved: SlackTokenBoxSchema.nullable(),
+    trouble: SlackTokenTroubleSchema.nullable(),
+    config: SlackConfigSchema,
+    connection: SlackConnectionSchema,
+  }),
+});
+
+/**
+ * How far the setup is. A saved token was accepted by Slack, so the app exists: someone who made theirs before ticks
+ * the first step by pasting, without pressing Create.
+ */
+export function slackSetupSteps(
+  config: Pick<SlackConfig, "appTokenPreview" | "botTokenPreview" | "ownerUserId">,
+  connection: Pick<SlackConnection, "token">,
+): { created: boolean; tokens: boolean; used: boolean } {
+  return {
+    created: config.appTokenPreview !== null || config.botTokenPreview !== null,
+    tokens: config.appTokenPreview !== null && config.botTokenPreview !== null && connection.token === null,
+    used: config.ownerUserId !== null,
+  };
 }

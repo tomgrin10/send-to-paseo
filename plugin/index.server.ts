@@ -38,7 +38,9 @@ import {
   testMachine,
 } from "./server/peers";
 import { requireServerTarget } from "./server/target";
-import { appNameFromGitUser, cleanAppName, getSlack, liveClaim, updateSlack, slackTokenProblem, type SlackConfig } from "./shared/slack";
+import { appNameFromGitUser, getSlack, liveClaim, pasteSlackToken, updateSlack, type SlackConfig } from "./shared/slack";
+import { cleanName, readToken } from "./shared/slack-setup/index.mjs";
+import { pasteToken } from "./server/slack/setup";
 import { readGitUserName } from "./server/git";
 import { runSlack } from "./server/slack/index";
 import { listSlackAgents, listSlackProjects } from "./server/slack/send";
@@ -50,6 +52,8 @@ function slackConfig(slack: Settings["slack"], suggestedName: string | null): Sl
     enabled: slack.enabled,
     appTokenPreview: slack.appToken === null ? null : previewToken(slack.appToken),
     botTokenPreview: slack.botToken === null ? null : previewToken(slack.botToken),
+    appId: slack.appToken === null ? null : readToken(slack.appToken).appId,
+    teamName: slack.teamName,
     ownerUserId: slack.ownerUserId,
     ownerTeamId: slack.ownerTeamId,
     ownerName: slack.ownerName,
@@ -237,25 +241,17 @@ export default function contribute(server: PluginServerContext) {
     return { config: slackConfig(current.slack, suggested), connection: slack.connection(), projects, agents };
   });
 
-  server.handle(updateSlack, async ({ serverId, enabled, appToken, botToken, defaultTarget, defaultProjectId, replyMode, skipModal, resetOwner, answerClaim, appName, postHint }) => {
+  server.handle(updateSlack, async ({ serverId, enabled, removeToken, defaultTarget, defaultProjectId, replyMode, skipModal, resetOwner, answerClaim, appName, postHint }) => {
     await requireServerTarget(serverId);
     const patch: Partial<Settings["slack"]> = {};
-    if (appToken !== undefined) {
-      const problem = slackTokenProblem("app", appToken);
-      if (problem !== null) throw new Error(problem);
-      patch.appToken = appToken.trim() === "" ? null : appToken.trim();
-    }
-    if (botToken !== undefined) {
-      const problem = slackTokenProblem("bot", botToken);
-      if (problem !== null) throw new Error(problem);
-      patch.botToken = botToken.trim() === "" ? null : botToken.trim();
-    }
+    if (removeToken === "app") patch.appToken = null;
+    if (removeToken === "bot") Object.assign(patch, { botToken: null, teamName: null });
     if (enabled !== undefined) patch.enabled = enabled;
     if (defaultTarget !== undefined) patch.defaultTarget = defaultTarget;
     if (defaultProjectId !== undefined) patch.defaultProjectId = defaultProjectId;
     if (replyMode !== undefined) patch.replyMode = replyMode;
     if (skipModal !== undefined) patch.skipModal = skipModal;
-    if (appName !== undefined) patch.appName = cleanAppName(appName);
+    if (appName !== undefined) patch.appName = cleanName(appName);
     if (postHint !== undefined) patch.postHint = postHint.trim() === "" ? null : postHint.trim().replace(/\s+/g, " ");
     if (resetOwner === true) {
       patch.ownerUserId = null;
@@ -271,6 +267,15 @@ export default function contribute(server: PluginServerContext) {
     await slack.reconcile();
     const suggested = next.slack.appName === null ? appNameFromGitUser(await readGitUserName()) : null;
     return { config: slackConfig(next.slack, suggested), connection: slack.connection() };
+  });
+
+  server.handle(pasteSlackToken, async ({ serverId, box, text }) => {
+    await requireServerTarget(serverId);
+    const result = await pasteToken(box, text, { fetch, read: async () => (await settings.read()).slack, save: async (patch) => (await settings.updateSlack(patch)).slack });
+    if (result.saved !== null) await slack.reconcile();
+    const current = await settings.read();
+    const suggested = current.slack.appName === null ? appNameFromGitUser(await readGitUserName()) : null;
+    return { ...result, config: slackConfig(current.slack, suggested), connection: slack.connection() };
   });
 
   const stopBridge = runBridge();

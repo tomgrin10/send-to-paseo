@@ -1,4 +1,4 @@
-// Vendored from paseo-plugin-kit v0.5.1-beta.3 (layout-swap/index.mjs). Do not edit; change the kit and run `paseo-kit vendor layout-swap <dir>`.
+// Vendored from paseo-plugin-kit v0.5.1-beta.4 (layout-swap/index.mjs). Do not edit; change the kit and run `paseo-kit vendor layout-swap <dir>`.
 // Search that finds what you meant on either keyboard layout: a query typed with the wrong layout active still matches.
 //
 // Two sources of a converted query: the physical keys typed (`LayoutCapture`, web: any layout), else a table for the

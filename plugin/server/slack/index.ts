@@ -1,6 +1,7 @@
 import type { SlackConnection } from "../../shared/slack";
 import { settings } from "../settings";
-import { slackApi } from "./api";
+import { explainSlackError } from "../../shared/slack-setup/index.mjs";
+import { SlackApiError, slackApi, type SlackApi } from "./api";
 import { createSlackApp, type SlackAppDeps } from "./app";
 import { recordFailedSlackSend, sendSlackToPaseo, slackTargets } from "./send";
 import { SlackSocket, type SlackSocketState, type SlackWebSocketCtor } from "./socket";
@@ -10,6 +11,8 @@ import { SlackSocket, type SlackSocketState, type SlackWebSocketCtor } from "./s
  * reconciles after every settings save, and stops cleanly on unload. It depends on nothing from the browser half (no
  * pairing token, no bridge listener), so it works for someone who only uses the Slack desktop app.
  */
+
+const DEAD_TOKEN = new Set(["invalid_auth", "not_authed", "account_inactive", "token_revoked", "token_expired"]);
 
 export interface SlackRuntime {
   /** Re-reads settings and starts, keeps or stops the connection to match. */
@@ -38,11 +41,28 @@ export function runSlack(options: SlackRuntimeOptions = {}): SlackRuntime {
   let last: SlackSocketState = { state: "off", detail: null };
   let stopped = false;
   let botToken: string | null = null;
+  /** Slack stopped accepting the bot token (revoked, app removed): said until a new one is saved. */
+  let botTrouble: string | null = null;
+  const watched = (api: SlackApi, token: string): SlackApi => {
+    const note = <A extends unknown[]>(call: (...args: A) => Promise<void>) => async (...args: A) => {
+      try {
+        await call(...args);
+      } catch (error) {
+        if (error instanceof SlackApiError && DEAD_TOKEN.has(error.code) && token === botToken) {
+          const { problem, fix } = explainSlackError(error.code, "bot");
+          botTrouble = `${problem} ${fix}`;
+          options.onChange?.();
+        }
+        throw error;
+      }
+    };
+    return { openView: note(api.openView), updateView: note(api.updateView), permalink: api.permalink };
+  };
 
   const app = createSlackApp({
     readSettings: async () => (await settings.read()).slack,
     requestClaim: (claim) => settings.requestSlackClaim(claim),
-    api: () => (botToken === null ? null : slackApi(fetcher, botToken)),
+    api: () => (botToken === null ? null : watched(slackApi(fetcher, botToken), botToken)),
     targets: options.paseo?.targets ?? slackTargets,
     send: options.paseo?.send ?? sendSlackToPaseo,
     recordFailure: options.paseo?.recordFailure ?? recordFailedSlackSend,
@@ -69,6 +89,7 @@ export function runSlack(options: SlackRuntimeOptions = {}): SlackRuntime {
     async reconcile() {
       if (stopped) return;
       const { slack } = await settings.read();
+      if (slack.botToken !== botToken) botTrouble = null;
       botToken = slack.botToken;
       if (socket === null) {
         last = slack.enabled ? { state: "error", detail: "This Paseo runs a Node without WebSocket (needs Node 22 or newer)." } : { state: "off", detail: null };
@@ -85,7 +106,8 @@ export function runSlack(options: SlackRuntimeOptions = {}): SlackRuntime {
       socket.start(slack.appToken);
     },
     connection() {
-      return { state: last.state, detail: last.detail, since };
+      if (botTrouble !== null && last.state === "connected") return { state: "error", detail: botTrouble, since, token: "bot" };
+      return { state: last.state, detail: last.detail, since, token: last.state === "error" ? last.token ?? null : null };
     },
     stop() {
       stopped = true;

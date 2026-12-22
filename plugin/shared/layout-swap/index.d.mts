@@ -1,4 +1,4 @@
-// Vendored from paseo-plugin-kit v0.5.1-beta.3 (layout-swap/index.d.mts). Do not edit; change the kit and run `paseo-kit vendor layout-swap <dir>`.
+// Vendored from paseo-plugin-kit v0.5.1-beta.4 (layout-swap/index.d.mts). Do not edit; change the kit and run `paseo-kit vendor layout-swap <dir>`.
 // Types for layout-swap/index.mjs (plain JS, so a standalone script can inline it).
 export type LayoutKey = { key: string; code: string; shiftKey?: boolean; ctrlKey?: boolean; metaKey?: boolean; altKey?: boolean; isComposing?: boolean };
 export function swapLayout(text: string, target: "english" | "hebrew"): string;

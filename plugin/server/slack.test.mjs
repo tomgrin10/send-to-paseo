@@ -29,6 +29,8 @@ const m = await load(`
   export { pluginCaller } from "./server/call-plugin/index.ts";
   export { summaryAttention } from "./shared/summary.ts";
   export * from "./shared/slack.ts";
+  export { SLACK_LIMITS, appPages, readToken } from "./shared/slack-setup/index.mjs";
+  export { pasteToken } from "./server/slack/setup.ts";
   export { settings } from "./server/settings.ts";
 `);
 
@@ -260,7 +262,7 @@ test("a rejected app token stops retrying and says why, without the token", asyn
   socket.start("xapp-1-secretsecret");
   await settle();
   assert.equal(socket.state.state, "error");
-  assert.match(socket.state.detail, /rejected the app-level token/);
+  assert.match(socket.state.detail, /Slack doesn't know this token/);
   assert.doesNotMatch(socket.state.detail, /secret/);
   assert.equal(timers.pending.length, 0);
   assert.equal(slack.sockets.length, 0);
@@ -1007,11 +1009,127 @@ test("each teammate's app carries their name, within Slack's manifest limits", (
   assert.equal(m.appNameFromGitUser(null), null);
 });
 
-test("token checks catch a swapped paste", () => {
-  assert.match(m.slackTokenProblem("app", "xoxb-1"), /That's the bot token/);
-  assert.match(m.slackTokenProblem("bot", "xapp-1"), /That's the app-level token/);
-  assert.equal(m.slackTokenProblem("app", "xapp-1-A"), null);
-  assert.equal(m.slackTokenProblem("bot", ""), null);
+// Setup. Every token below is made up.
+const APP = "xapp-1-A0EXAMPLE1-1234567890-abcdef", BOT = "xoxb-1234567890-1234567890-abcdefgh";
+/** Slack's answers by method, and a settings store in memory. */
+function setupUnder(answers = {}, saved = {}) {
+  const asked = [];
+  let slack = { appToken: null, botToken: null, teamName: null, enabled: false, ownerUserId: null, ...saved };
+  const fetch = async (url, init) => {
+    const method = url.replace("https://slack.com/api/", "");
+    asked.push([method, init.headers.authorization]);
+    const answer = answers[method] ?? (method === "auth.test" ? { ok: true, team: "Acme" } : { ok: true, url: "wss://example.test" });
+    if (answer instanceof Error) throw answer;
+    return { status: answer.status ?? 200, json: async () => answer };
+  };
+  const deps = { fetch, read: async () => slack, save: async (patch) => (slack = { ...slack, ...patch }) };
+  return { asked, paste: (box, text) => m.pasteToken(box, text, deps), get slack() { return slack; } };
+}
+
+test("each pasted token is checked with Slack before it's saved, and the second good one turns Slack on", async () => {
+  const s = setupUnder();
+  assert.deepEqual(await s.paste("app", `  ${APP}\n`), { saved: "app", trouble: null });
+  assert.deepEqual(s.asked, [["apps.connections.open", `Bearer ${APP}`]]);
+  assert.deepEqual([s.slack.appToken, s.slack.enabled], [APP, false]);
+  assert.deepEqual(await s.paste("bot", BOT), { saved: "bot", trouble: null });
+  assert.deepEqual(s.asked[1], ["auth.test", `Bearer ${BOT}`]);
+  assert.deepEqual([s.slack.botToken, s.slack.teamName, s.slack.enabled], [BOT, "Acme", true]);
+});
+
+test("a token in the wrong box goes to the right one, trouble included", async () => {
+  const s = setupUnder();
+  assert.equal((await s.paste("bot", APP)).saved, "app");
+  assert.equal((await s.paste("app", BOT)).saved, "bot");
+  assert.deepEqual([s.slack.appToken, s.slack.botToken, s.slack.enabled], [APP, BOT, true]);
+  const bad = setupUnder({ "auth.test": { ok: false, error: "invalid_auth" } });
+  assert.equal((await bad.paste("app", BOT)).trouble.box, "bot");
+});
+
+test("anything that isn't one of the two tokens never reaches Slack", async () => {
+  const s = setupUnder();
+  for (const [text, problem] of [["xoxp-1-user", /user token/], ["xoxe.xoxp-1-config", /configuration token/], ["hunter2", /isn't a Slack token/]]) {
+    const { saved, trouble } = await s.paste("app", text);
+    assert.equal(saved, null);
+    assert.match(trouble.problem, problem);
+    assert.equal(trouble.retry, false);
+  }
+  assert.equal(s.asked.length, 0);
+});
+
+test("a refused token says what's wrong and how to fix it, is not saved, and never shows up in the answer", async () => {
+  for (const [answer, problem, retry] of [
+    [{ ok: false, error: "missing_scope" }, /connections:write/, false],
+    [{ ok: false, error: "token_revoked" }, /no longer works/, false],
+    [{ ok: false, error: "something_new" }, /Slack refused this token/, false],
+    [{ status: 429, ok: false }, /limiting/, true],
+    [{ ok: false, error: "internal_error" }, /having trouble/, true],
+    [new Error(`connect failed for ${APP}`), /Couldn't reach Slack/, true],
+  ]) {
+    const s = setupUnder({ "apps.connections.open": answer });
+    const result = await s.paste("app", APP);
+    assert.equal(result.saved, null);
+    assert.match(result.trouble.problem, problem);
+    assert.ok(result.trouble.fix.length > 10);
+    assert.equal(result.trouble.retry, retry, String(problem));
+    assert.equal(s.slack.appToken, null);
+    assert.doesNotMatch(JSON.stringify(result), /abcdef|something_new/);
+  }
+});
+
+test("replacing a token never turns on what someone turned off", async () => {
+  const s = setupUnder({}, { appToken: APP, botToken: BOT, enabled: false });
+  await s.paste("bot", `${BOT}2`);
+  assert.deepEqual([s.slack.botToken, s.slack.enabled], [`${BOT}2`, false]);
+});
+
+test("someone who already has an app: a working token ticks step 1 without pressing Create", async () => {
+  const s = setupUnder();
+  const steps = () => m.slackSetupSteps({ appTokenPreview: s.slack.appToken, botTokenPreview: s.slack.botToken, ownerUserId: s.slack.ownerUserId }, { token: null });
+  assert.deepEqual(steps(), { created: false, tokens: false, used: false });
+  await s.paste("bot", BOT);
+  assert.deepEqual(steps(), { created: true, tokens: false, used: false });
+  await s.paste("app", APP);
+  assert.deepEqual(steps(), { created: true, tokens: true, used: false });
+  assert.equal(m.slackSetupSteps({ appTokenPreview: "x", botTokenPreview: "x", ownerUserId: "U0ALICE" }, { token: "bot" }).tokens, false, "a lost token reopens that step");
+});
+
+test("the create link carries the whole manifest with the owner's name, and nothing else", () => {
+  const url = new URL(m.slackCreateUrl("alice"));
+  assert.equal(url.origin + url.pathname, "https://api.slack.com/apps");
+  assert.equal(url.searchParams.get("new_app"), "1");
+  assert.deepEqual(JSON.parse(url.searchParams.get("manifest_json")), JSON.parse(m.slackManifestText("alice")));
+  assert.deepEqual([...url.searchParams.keys()], ["new_app", "manifest_json"]);
+});
+
+test("the whole setup against a stand-in Slack: two pastes connect it; a bot token revoked later is named, and a new one clears it", async () => {
+  const slack = fakeSlack();
+  let revoked = false;
+  const fetch = async (url, init) => {
+    if (url.endsWith("auth.test")) return { status: 200, json: async () => ({ ok: true, team: "Acme" }) };
+    if (revoked && url.endsWith("views.open")) return { status: 200, json: async () => ({ ok: false, error: "token_revoked" }) };
+    return slack.fetch(url, init);
+  };
+  await m.settings.updateSlack({ enabled: false, appToken: null, botToken: null, ownerUserId: "U0ALICE" });
+  const runtime = m.runSlack({ fetch, WebSocket: slack.FakeWebSocket, paseo: { targets: async (publish) => publish(NO_TARGETS), send: async () => {}, recordFailure: async () => {} } });
+  const deps = { fetch, read: async () => (await m.settings.read()).slack, save: async (patch) => (await m.settings.updateSlack(patch)).slack };
+  const paste = async (box, text) => { const r = await m.pasteToken(box, text, deps); await runtime.reconcile(); return r; };
+  await paste("app", APP);
+  assert.equal(slack.sockets.length, 0);
+  await paste("bot", BOT);
+  const ws = await waitFor(() => slack.sockets[0]);
+  ws.message({ type: "hello" });
+  assert.deepEqual([runtime.connection().state, runtime.connection().token], ["connected", null]);
+  revoked = true;
+  ws.message(shortcut());
+  await waitFor(() => runtime.connection().state === "error");
+  assert.equal(runtime.connection().token, "bot");
+  assert.match(runtime.connection().detail, /no longer works\. Reinstall/);
+  assert.doesNotMatch(runtime.connection().detail, /xoxb-1/);
+  revoked = false;
+  await paste("bot", `${BOT}2`);
+  assert.deepEqual([runtime.connection().state, runtime.connection().token], ["connected", null]);
+  runtime.stop();
+  await m.settings.updateSlack({ enabled: false, appToken: null, botToken: null, teamName: null, ownerUserId: null });
 });
 
 test("the manifest is generic: Socket Mode, one message shortcut, commands only, no ids", () => {
