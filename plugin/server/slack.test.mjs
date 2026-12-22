@@ -24,7 +24,9 @@ const m = await load(`
   export * from "./server/slack/app.ts";
   export * from "./server/slack/views.ts";
   export * from "./server/slack/index.ts";
-  export { findSlackAgent } from "./server/slack/send.ts";
+  export { findSlackAgent, targetReader, workspaceTarget } from "./server/slack/send.ts";
+  export * from "./server/slack/targets.ts";
+  export { pluginCaller } from "./server/call-plugin/index.ts";
   export { summaryAttention } from "./shared/summary.ts";
   export * from "./shared/slack.ts";
   export { settings } from "./server/settings.ts";
@@ -122,7 +124,7 @@ function fakeApp(settings0, overrides = {}) {
       return "pending";
     },
     api: () => api,
-    targets: async () => ({ newLabel: "New agent", agents: [{ id: "agent-1", label: "Main · acme" }], projects: state.projects ?? PROJECTS }),
+    targets: overrides.targets ?? (async (publish) => publish({ targets: state.targets ?? TARGETS, projects: state.projects ?? PROJECTS })),
     send: overrides.send ?? (async (input) => { sends.push(input); }),
     recordFailure: async (input, error) => { failures.push({ input, error: error.message }); },
     log: () => undefined,
@@ -143,6 +145,14 @@ const owned = { ownerUserId: "U0ALICE", pendingClaim: null, defaultTarget: "new"
 /** A submission's form values with a project picked, so the owner check is what a test exercises. */
 const PICKED = { project: { project: { selected_option: { value: "p-acme" } } } };
 /** Invented projects, in no particular order. */
+const NOW = Date.now();
+const ago = (hours) => new Date(NOW - hours * 36e5).toISOString();
+const space = (id, name, more = {}) => ({ id, name, projectId: "p-acme", projectDisplayName: "acme", activityAt: ago(1), ...more });
+const agent = (id, workspaceId, title, more = {}) => ({ id, workspaceId, title, archivedAt: null, labels: {}, status: "idle", createdAt: ago(9), updatedAt: ago(1), lastUserMessageAt: null, ...more });
+/** One workspace, "Lantern", with one agent. */
+const TARGETS = m.buildTargets([space("w-1", "Lantern")], [agent("agent-1", "w-1", "Main")], null);
+const NO_TARGETS = { targets: m.EMPTY_TARGETS, projects: [] };
+const suggest = (field, value, userId = "U0ALICE") => ({ envelope_id: "e-sug", type: "interactive", payload: { type: "block_suggestion", user: { id: userId }, action_id: field, block_id: field, value } });
 const PROJECTS = [{ id: "p-web10", name: "web-10" }, { id: "p-acme", name: "acme" }, { id: "p-web2", name: "web-2" }, { id: "p-billing", name: "Billing-service" }];
 const submitWith = (view, values, userId = "U0ALICE") => ({ envelope_id: "e-sub", type: "interactive", payload: { type: "view_submission", trigger_id: "t", user: { id: userId }, view: { ...view, state: { values } } } });
 
@@ -284,7 +294,7 @@ const claimClick = (userId, metadata, extra = {}) => ({
   payload: { type: "block_actions", user: { id: userId, team_id: "T0EXAMPLE", ...extra }, actions: [{ action_id: "send_to_paseo_claim" }], view: { id: "V0EXAMPLE", private_metadata: metadata } },
 });
 const forgedSubmit = (userId) => {
-  const view = m.sendView({ ref: m.refFromShortcut(shortcut().payload), targets: { newLabel: "New agent in acme", agents: [] }, defaultTarget: "new", replyMode: "post" });
+  const view = m.sendView({ ref: m.refFromShortcut(shortcut().payload), targets: NO_TARGETS, defaultTarget: "new", replyMode: "post" });
   return { envelope_id: "e-forged", type: "interactive", payload: { type: "view_submission", trigger_id: "t", user: { id: userId }, view: { ...view, state: { values: PICKED } } } };
 };
 
@@ -387,7 +397,7 @@ test("anyone but the owner is told it's private, and can't send", async () => {
   assert.equal(app.state.ownerUserId, "U0ALICE");
   assert.match(JSON.stringify(app.views[1].view), /private/);
   // A forged submission from someone else is acked (Slack needs that) and dropped.
-  const view = m.sendView({ ref: m.refFromShortcut(shortcut().payload), targets: { newLabel: "New agent in acme", agents: [] }, defaultTarget: "new", replyMode: "post" });
+  const view = m.sendView({ ref: m.refFromShortcut(shortcut().payload), targets: NO_TARGETS, defaultTarget: "new", replyMode: "post" });
   const reply = await run(app.handler, { envelope_id: "e", type: "interactive", payload: { type: "view_submission", user: { id: "U0MALLORY" }, view: { ...view, state: { values: PICKED } } } });
   assert.deepEqual(reply.ack, { response_action: "clear" });
   assert.equal(app.sends.length, 0);
@@ -406,8 +416,8 @@ test("the send modal: quote, Send to, Instruction, Reply (post as me by default)
   assert.equal(quote.type, "section");
   assert.match(quote.text.text, /^<@U0BOB> in <#C0EXAMPLE>\n>Can someone bump/);
   assert.match(quote.text.text, /1 file: trace\.txt/);
-  assert.equal(target.element.type, "static_select");
-  assert.deepEqual(target.element.options.map((o) => [o.text.text, o.value]), [["New agent", "new"], ["Main · acme", "agent-1"]]);
+  assert.equal(target.element.type, "external_select", "searched by the plugin, not by Slack");
+  assert.equal(target.element.min_query_length, 0);
   assert.equal(target.element.initial_option.value, "new");
   assert.equal(instruction.optional, true);
   assert.equal(instruction.element.multiline, true);
@@ -433,7 +443,7 @@ test("a long message still fits Slack's 3000-character metadata, marked as trimm
 test("submit: closes the modal at once, then sends with the message's metadata and the chosen reply", async () => {
   for (const [mode, expected] of [["post", /slack_send_message, channel C0EXAMPLE, thread_ts 1734760000\.000200\); if it isn't loaded/m], ["draft", /slack_send_message_draft, channel C0EXAMPLE, thread_ts 1734760000\.000200\); if it isn't loaded.*Don't send it\./], ["none", /^Reply: Don't post in Slack\.$/m]]) {
     const app = fakeApp(owned);
-    const view = m.sendView({ ref: m.refFromShortcut(shortcut().payload), targets: { newLabel: "New agent in acme", agents: [{ id: "agent-1", label: "Main · acme" }] }, defaultTarget: "new", replyMode: "post" });
+    const view = m.sendView({ ref: m.refFromShortcut(shortcut().payload), targets: { targets: TARGETS, projects: PROJECTS }, defaultTarget: "new", replyMode: "post" });
     const values = {
       target: { target: { selected_option: { value: "agent-1" } } },
       instruction: { instruction: { value: "Bump it and reply with the PR" } },
@@ -556,8 +566,9 @@ test("the modal has a project field like Paseo's New workspace: names, sorted, t
   const block = view.blocks.find((b) => b.block_id === "project");
   assert.ok(block, "a project field");
   assert.equal(block.optional, true, "Slack doesn't require it; a new agent does (checked on submit)");
-  assert.equal(block.element.type, "static_select");
-  assert.deepEqual(block.element.options.map((o) => [o.text.text, o.value]), [["acme", "p-acme"], ["Billing-service", "p-billing"], ["web-2", "p-web2"], ["web-10", "p-web10"]]);
+  assert.equal(block.element.type, "external_select");
+  const listed = app.handler(suggest("project", "")).ack.options;
+  assert.deepEqual(listed.map((o) => [o.text.text, o.value]), [["acme", "p-acme"], ["Billing-service", "p-billing"], ["web-2", "p-web2"], ["web-10", "p-web10"]]);
   assert.equal(block.element.initial_option.value, "p-acme");
   // No default project: the field shows with nothing chosen.
   const none = fakeApp({ ...owned, defaultProjectId: null });
@@ -566,8 +577,8 @@ test("the modal has a project field like Paseo's New workspace: names, sorted, t
   assert.equal(empty.element.initial_option, undefined);
 });
 
-test("over 100 projects: a searchable external_select, answered from the list the modal opened with", async () => {
-  const many = Array.from({ length: 130 }, (_, i) => ({ id: `p-${i}`, name: `proj-${String(i).padStart(3, "0")}` }));
+test("projects are searched by word, from the list the modal opened with, at most 100", async () => {
+  const many = Array.from({ length: 130 }, (_, i) => ({ id: `p-${i}`, name: `proj-${String(i).padStart(3, "0")} site` }));
   const app = fakeApp({ ...owned, defaultProjectId: "p-120", projects: many });
   await run(app.handler, shortcut());
   const block = app.views[0].view.blocks.find((b) => b.block_id === "project");
@@ -576,11 +587,162 @@ test("over 100 projects: a searchable external_select, answered from the list th
   assert.equal(block.element.initial_option.value, "p-120");
   const reply = app.handler({ envelope_id: "e-sug", type: "interactive", payload: { type: "block_suggestion", user: { id: "U0ALICE" }, action_id: "project", block_id: "project", value: "proj-12", view: app.views[0].view } });
   assert.deepEqual(reply.ack.options.map((o) => o.value), Array.from({ length: 10 }, (_, i) => `p-${120 + i}`));
+  assert.deepEqual(app.handler(suggest("project", "stie 121")).ack.options.map((o) => o.value), ["p-121"], "two words, one mistyped");
   const all = app.handler({ envelope_id: "e-sug2", type: "interactive", payload: { type: "block_suggestion", user: { id: "U0ALICE" }, action_id: "project", block_id: "project", value: "", view: app.views[0].view } });
   assert.equal(all.ack.options.length, 100, "Slack's cap");
   // Someone else's suggestion request gets nothing.
   const stranger = app.handler({ envelope_id: "e-sug3", type: "interactive", payload: { type: "block_suggestion", user: { id: "U0MALLORY" }, action_id: "project", block_id: "project", value: "", view: app.views[0].view } });
   assert.deepEqual(stranger.ack, { options: [] });
+});
+
+// "Send to" search. Every workspace, title, branch and number below is invented.
+const found = (index, query) => m.targetSuggestions(index, query, NOW).map((o) => o.value).filter((v) => v !== "new");
+const options = (index, query) => m.targetSuggestions(index, query, NOW).map((o) => [o.value, o.text.text, o.description?.text]);
+
+test("Send to finds every live workspace, not just the 20 most recent agents", () => {
+  const spaces = Array.from({ length: 140 }, (_, i) => space(`w-${i}`, i === 139 ? "Harbor lights" : `Kiln ${i}`, { activityAt: ago(i) }));
+  const index = m.buildTargets(spaces, spaces.map((s, i) => agent(`a-${i}`, s.id, "Main")), null);
+  assert.deepEqual(found(index, "harbor"), ["a-139"]);
+  const all = m.targetSuggestions(index, "", NOW);
+  assert.equal(all.length, 100, "Slack's cap");
+  assert.deepEqual(all.slice(0, 3).map((o) => o.value), ["new", "a-0", "a-1"], "New agent, then the most recent");
+  assert.equal(m.targetSuggestions(index, "kiln", NOW).length, 100);
+});
+
+test("a workspace is found by its name, branch, PR, linked item, agent, project and goal, and says why", () => {
+  const follow = m.readFollowIndex(
+    { workspaces: [
+      { id: "w-pr", title: "Oak", mainAgentId: "a-pr", goal: null, prs: [{ key: "example/app#1402", number: 1402, stack: "s", snapshot: { title: "Retry failed webhooks" } }] },
+      { id: "w-old", title: "Ash", mainAgentId: "a-old", prs: [], settledPrs: [{ key: "example/app#77", number: 77, stack: "s", snapshot: { title: "Teapot" } }] },
+      { id: "w-link", title: "Elm", mainAgentId: "a-link", prs: [] },
+      { id: "w-goal", title: "Fir", mainAgentId: "a-goal", goal: "Shorten the invoice emails", prs: [] },
+      { id: "w-gone", title: "Archived webhooks", archived: true, prs: [] },
+    ], error: null },
+    { workspaces: { "w-link": [{ key: "ACME-1312", kind: "linear", title: "Vendor sync" }] } },
+  );
+  const spaces = [space("w-name", "Lantern"), space("w-branch", "Pine", { gitRuntime: { currentBranch: "fix/quokka" } }), space("w-pr", "Oak"), space("w-old", "Ash"), space("w-link", "Elm"), space("w-goal", "Fir"), space("w-agent", "Yew"), space("w-project", "Bay", { projectDisplayName: "billing", projectCustomName: "Ledger" })];
+  const index = m.buildTargets(spaces, [...spaces.map((s) => agent(s.id.replace("w-", "a-"), s.id, s.id === "w-agent" ? "Marmot census" : "Main"))], follow);
+  for (const [query, value, why] of [
+    ["lantern", "a-name", "Main"], ["quokka", "a-branch", "Branch fix/quokka"], ["#1402", "a-pr", "PR #1402 Retry failed webhooks"], ["1402", "a-pr", "PR #1402 Retry failed webhooks"],
+    ["teapot", "a-old", "PR #77 Teapot"], ["ACME-1312", "a-link", "Linked ACME-1312 Vendor sync"], ["invoice", "a-goal", "Goal Shorten the invoice emails"], ["marmot", "a-agent", "Agent Marmot census"], ["ledger", "a-project", "Project Ledger"],
+  ]) {
+    const rows = options(index, query);
+    assert.deepEqual([rows[0][0], rows[0][2]], [value, why], query);
+    assert.equal(rows.length, 2, `${query}: that workspace and New agent`);
+  }
+});
+
+test("a typo, two words across fields, a wrong keyboard layout; and a wrong number finds nothing", () => {
+  const index = m.buildTargets([space("w-1", "Webhook retries", { branch: "fix/backoff" }), space("w-2", "Webhook docs", { githubRuntime: { pullRequest: { number: 1412, title: "Docs" } } })], [agent("a-1", "w-1", "Main"), agent("a-2", "w-2", "Main")], null);
+  assert.deepEqual(found(index, "webhok"), found(index, "webhook"));
+  assert.deepEqual(found(index, "webhook backoff"), ["a-1"]);
+  assert.deepEqual(found(index, "#1412"), ["a-2"]);
+  assert.deepEqual(found(index, "#1402"), []);
+  assert.deepEqual(found(index, "'קניםםל גםבד"), ["a-2"], "webhook docs typed on a Hebrew layout");
+});
+
+test("the workspace's name leads, and nothing is over Slack's 75 characters", () => {
+  const long = "A very long agent title that goes on about the export worker and never seems to stop talking";
+  const index = m.buildTargets([space("w-1", "Lantern"), space("w-2", `Harbor ${"x".repeat(90)}`)], [agent("a-1", "w-1", long), agent("a-2", "w-2", "Main"), agent("a-3", "w-2", long, { updatedAt: ago(5) })], null);
+  assert.equal(options(index, "lantern")[0][1], "Lantern", "a long agent title doesn't push it out");
+  for (const query of ["", "worker", "harbor", "talking"]) for (const o of m.targetSuggestions(index, query, NOW)) {
+    assert.ok(o.text.text.length <= 75 && (o.description?.text.length ?? 1) <= 75, JSON.stringify(o));
+    assert.ok((o.description?.text.length ?? 1) > 0);
+  }
+  assert.match(options(index, "talking")[0][2], /talking/, "the matched word stays in view");
+});
+
+test("a workspace sends to its main agent; its other root agents have rows of their own; subagents never do", () => {
+  const spaces = [space("w-1", "Lantern"), space("w-2", "Harbor")];
+  const agents = [agent("a-new", "w-1", "Copy pass", { updatedAt: ago(0) }), agent("a-main", "w-1", "Builder", { updatedAt: ago(8) }), agent("a-sub", "w-1", "Quokka helper", { labels: { "paseo.parent-agent-id": "a-main" } }), agent("a-gone", "w-1", "Old", { archivedAt: ago(3) })];
+  const follow = m.readFollowIndex({ workspaces: [{ id: "w-1", title: "Lantern", mainAgentId: "a-main", prs: [] }] }, null);
+  const index = m.buildTargets(spaces, agents, follow);
+  assert.deepEqual(options(index, "lantern").slice(0, 2).map((r) => r.slice(0, 2)).sort(), [["a-main", "Lantern"], ["a-new", "Lantern › Copy pass"]]);
+  assert.deepEqual(found(index, "copy"), ["a-new"], "the other agent's title leads to that agent");
+  assert.deepEqual(found(index, "quokka"), ["a-main"], "a helper's title finds its workspace");
+  assert.deepEqual(options(index, "harbor")[0], ["workspace:w-2", "Harbor", "No agent yet: starts one here"]);
+});
+
+test("New agent is always one pick away", () => {
+  const index = m.buildTargets([space("w-1", "New pricing"), space("w-2", "Lantern")], [agent("a-1", "w-1", "Main"), agent("a-2", "w-2", "Main")], null);
+  const at = (query) => m.targetSuggestions(index, query, NOW).map((o) => o.value).indexOf("new");
+  assert.equal(at(""), 0);
+  assert.equal(at("new"), 0);
+  assert.equal(at("new ag"), 0);
+  assert.equal(at("lantern"), 1, "after the matches");
+  assert.equal(at("zzzz"), 0, "alone when nothing matches");
+});
+
+test("Follow-up missing, slow or failing never empties the search, and a slow one keeps what it said before", async () => {
+  const paseo = async () => ({ workspaces: [space("w-1", "Lantern")], agents: [agent("a-1", "w-1", "Main")], projects: PROJECTS });
+  const list = { workspaces: [{ id: "w-1", title: "Lantern", mainAgentId: "a-1", prs: [{ key: "example/app#1402", number: 1402, snapshot: { title: "Retry" } }] }], error: null };
+  let mode = "missing";
+  const ask = async (_plugin, method) => {
+    if (mode === "missing") return { status: "absent", reason: "not-installed" };
+    if (mode === "slow") return { status: "unknown", reason: "timeout", message: "slow" };
+    if (mode === "starting") return { status: "ok", value: { workspaces: [], error: "Starting" } };
+    return { status: "ok", value: method === "follow.list" ? list : "nonsense" };
+  };
+  const read = m.targetReader(paseo, ask);
+  const load = async () => { const seen = []; await read((o) => seen.push(o)); return seen; };
+  for (mode of ["missing", "slow", "starting"]) {
+    const [only, ...rest] = await load();
+    assert.equal(rest.length, 0);
+    assert.deepEqual(found(only.targets, "lantern"), ["a-1"], mode);
+    assert.deepEqual(found(only.targets, "1402"), []);
+  }
+  mode = "up";
+  const [first, second] = await load();
+  assert.deepEqual(found(first.targets, "1402"), [], "Paseo's part doesn't wait");
+  assert.deepEqual(found(second.targets, "1402"), ["a-1"]);
+  for (mode of ["slow", "starting"]) assert.deepEqual(found((await load())[0].targets, "1402"), ["a-1"], mode);
+  mode = "missing";
+  assert.deepEqual(found((await load()).at(-1).targets, "1402"), [], "uninstalled: its data goes too");
+});
+
+test("a Follow-up that never answers in time doesn't hold up the modal", async () => {
+  const caller = m.pluginCaller(() => new Promise((r) => setTimeout(r, 1e3)));
+  const read = m.targetReader(async () => ({ workspaces: [space("w-1", "Lantern")], agents: [], projects: [] }), (p, method, input) => caller(p, method, input, { timeoutMs: 60 }));
+  let first = null;
+  const started = Date.now();
+  await read((o) => { first ??= Date.now() - started; });
+  assert.ok(first < 50, `${first}`);
+});
+
+test("typing is answered in the ack from memory, for the owner only; an older load can't replace a newer one", async () => {
+  let reads = 0;
+  const waiting = [];
+  const app = fakeApp(owned, { targets: (publish) => { reads++; publish({ targets: TARGETS, projects: PROJECTS }); return new Promise((done) => waiting.push({ publish, done })); } });
+  const opening = [run(app.handler, shortcut()), run(app.handler, shortcut())];
+  await waitFor(() => waiting.length === 2);
+  waiting[1].publish({ targets: m.buildTargets([space("w-9", "Harbor")], [agent("a-9", "w-9", "Main")], null), projects: PROJECTS });
+  waiting[0].publish(NO_TARGETS);
+  waiting.forEach((w) => w.done());
+  await Promise.all(opening);
+  const reply = app.handler(suggest("target", "harbor"));
+  assert.deepEqual(reply.ack.options.map((o) => o.value), ["a-9", "new"]);
+  assert.equal(reply.after, undefined);
+  assert.equal(reads, 2, "one read per modal, none per key");
+  assert.deepEqual(app.handler(suggest("target", "harbor", "U0MALLORY")).ack, { options: [] });
+});
+
+test("a modal left open across a plugin reload finds its list again, and only for the owner", async () => {
+  const app = fakeApp(owned);
+  assert.deepEqual((await run(app.handler, suggest("target", "lantern", "U0MALLORY"))).ack, { options: [] });
+  assert.deepEqual((await run(app.handler, suggest("target", "lantern", "U0MALLORY"))).ack, { options: [] });
+  await run(app.handler, suggest("target", "lan"));
+  assert.deepEqual((await run(app.handler, suggest("target", "lant"))).ack.options.map((o) => o.value), ["agent-1", "new"]);
+});
+
+test("a workspace picked with no agent uses one that has started since, and is refused once archived", async () => {
+  const paseo = (workspace, agents) => ({
+    workspaces: { ref: () => ({ refresh: async () => workspace }) },
+    agents: { list: async () => ({ entries: agents.map((a) => ({ agent: a })), pageInfo: { hasMore: false, nextCursor: null } }) },
+  });
+  assert.equal((await m.workspaceTarget(paseo(space("w-1", "Lantern"), []), "w-1")).agentId, null);
+  assert.equal((await m.workspaceTarget(paseo(space("w-1", "Lantern"), [agent("a-1", "w-1", "Main")]), "w-1")).agentId, "a-1");
+  await assert.rejects(m.workspaceTarget(paseo(null, []), "w-1"), /archived or gone/);
+  await assert.rejects(m.workspaceTarget(paseo(space("w-1", "Lantern", { archivingAt: ago(0) }), []), "w-1"), /archived or gone/);
 });
 
 test("submit carries the chosen project for a new agent; an existing agent ignores it; a new agent with none is a field error", async () => {
@@ -673,7 +835,7 @@ test("a claim records the claimer's username and the workspace domain for the se
     readSettings: async () => ({ ...owned, ownerUserId: null }),
     requestClaim: async (claim) => { claims.push(claim); return "pending"; },
     api: () => ({ openView: async () => {}, updateView: async () => {}, permalink: async () => null }),
-    targets: async () => ({ newLabel: "New agent", agents: [] }), send: async () => {}, recordFailure: async () => {}, log: () => {},
+    targets: async (publish) => publish(NO_TARGETS), send: async () => {}, recordFailure: async () => {}, log: () => {},
   });
   const ref = m.refFromShortcut(shortcut({ team: { id: "T0EXAMPLE", domain: "acme" } }).payload);
   await run(handler, { envelope_id: "e", type: "interactive", payload: { type: "block_actions", user: { id: "U0ALICE", username: "alice", team_id: "T0EXAMPLE" }, team: { id: "T0EXAMPLE", domain: "acme" }, actions: [{ action_id: "send_to_paseo_claim" }], view: { id: "V1", private_metadata: m.encodeRef(ref) } } });
@@ -713,12 +875,12 @@ test("the target list falls back to New agent when Paseo is slow, so the trigger
     readSettings: async () => owned, requestClaim: async () => "owner",
     api: () => ({ openView: async (t, v) => views.push(v), updateView: async () => {}, permalink: async () => null }),
     // Slow, not hung: a ref'd timer keeps the event loop alive while the unref'd fallback fires.
-    targets: () => new Promise((r) => setTimeout(() => r({ newLabel: "late", agents: [] }), 3e3)), send: async () => {}, recordFailure: async () => {}, log: () => {},
+    targets: (publish) => new Promise((r) => setTimeout(() => { publish({ targets: TARGETS, projects: PROJECTS }); r(); }, 3e3)), send: async () => {}, recordFailure: async () => {}, log: () => {},
   });
   const started = Date.now();
   await run(handler, shortcut());
   assert.ok(Date.now() - started < 2500);
-  assert.deepEqual(views[0].blocks[1].element.options.map((o) => o.value), ["new"]);
+  assert.equal(views[0].blocks[1].element.initial_option.value, "new");
 });
 
 test("other shortcuts and events are ignored", () => {
@@ -733,7 +895,7 @@ test("other shortcuts and events are ignored", () => {
 
 test("off by default and while disabled: no Slack call, no socket", async () => {
   const slack = fakeSlack();
-  const runtime = m.runSlack({ fetch: slack.fetch, WebSocket: slack.FakeWebSocket, paseo: { targets: async () => ({ newLabel: "New agent", agents: [] }), send: async () => {}, recordFailure: async () => {} } });
+  const runtime = m.runSlack({ fetch: slack.fetch, WebSocket: slack.FakeWebSocket, paseo: { targets: async (publish) => publish(NO_TARGETS), send: async () => {}, recordFailure: async () => {} } });
   await runtime.reconcile();
   assert.equal((await m.settings.read()).slack.enabled, false);
   assert.equal(slack.calls.length, 0);
@@ -754,7 +916,7 @@ test("runs with no Chrome pairing and no bridge: connects, opens the modal, send
   assert.equal(before.paired, false, "this settings file has never been paired");
   const slack = fakeSlack();
   const sends = [];
-  const runtime = m.runSlack({ fetch: slack.fetch, WebSocket: slack.FakeWebSocket, paseo: { targets: async () => ({ newLabel: "New agent in acme", agents: [] }), send: async (input) => { sends.push(input); }, recordFailure: async () => {} } });
+  const runtime = m.runSlack({ fetch: slack.fetch, WebSocket: slack.FakeWebSocket, paseo: { targets: async (publish) => publish(NO_TARGETS), send: async (input) => { sends.push(input); }, recordFailure: async () => {} } });
   await m.settings.updateSlack({ enabled: true, appToken: "xapp-1-AEXAMPLE", botToken: "xoxb-1-EXAMPLE", ownerUserId: null });
   await runtime.reconcile();
   const ws = await waitFor(() => slack.sockets[0]);

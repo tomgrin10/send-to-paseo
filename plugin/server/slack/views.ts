@@ -7,6 +7,7 @@ import {
   type SlackMessageRef,
   type SlackReplyMode,
 } from "../../shared/slack";
+import { searchProjects, targetOption, type TargetIndex } from "./targets";
 
 /**
  * Slack modal payloads (Block Kit), pure so the tests can read them. The message travels in the view's
@@ -17,7 +18,7 @@ export const SEND_VIEW_ID = "send_to_paseo_modal";
 export const CLAIM_ACTION_ID = "send_to_paseo_claim";
 export const BLOCK = { target: "target", project: "project", instruction: "instruction", reply: "reply" } as const;
 export const ACTION = { target: "target", project: "project", instruction: "instruction", reply: "reply" } as const;
-/** Slack's cap on a select's options; more projects than this use a searchable external_select. */
+/** Slack's cap on the options one search answers with. */
 export const MAX_OPTIONS = 100;
 
 const METADATA_LIMIT = 2_900;
@@ -64,11 +65,11 @@ function quote(ref: SlackMessageRef) {
   return { type: "section", text: { type: "mrkdwn", text: `${who} in <#${ref.channelId}>\n${quoted}${files}` } };
 }
 
+/** What the modal's two searches answer from, kept in memory while it's open (`app.ts`). */
 export interface TargetOptions {
-  newLabel: string;
-  agents: { id: string; label: string }[];
+  targets: TargetIndex;
   /** Where a new agent can start; empty when Paseo didn't answer in time. */
-  projects?: ProjectOption[];
+  projects: ProjectOption[];
 }
 
 export interface ProjectOption {
@@ -85,24 +86,20 @@ function projectOption(project: ProjectOption) {
   return { text: plain(clip(project.name, OPTION_TEXT_LIMIT)), value: project.id };
 }
 
-/** The options for a typed search in the external_select: name contains the query, at most 100. */
+/** The options for a typed project search, matched like "Send to"; nothing typed lists them in order. At most 100. */
 export function projectSuggestions(projects: readonly ProjectOption[], query: string) {
-  const q = query.trim().toLowerCase();
-  return sortProjects(projects).filter((project) => q === "" || project.name.toLowerCase().includes(q)).slice(0, MAX_OPTIONS).map(projectOption);
+  return searchProjects(sortProjects(projects), query).slice(0, MAX_OPTIONS).map(projectOption);
 }
 
 /**
- * The project for a new agent: one field, preselected from settings. Up to 100 projects a static_select; more (or a
- * list Paseo didn't send in time) a searchable external_select fed over Socket Mode (`block_suggestion`). Optional to
- * Slack because an existing-agent target ignores it; a new agent without one is a field error on submit.
+ * The project for a new agent: one field, preselected from settings, searched over Socket Mode (`block_suggestion`) so
+ * it matches words the way "Send to" does (Slack filters a static_select itself). Optional to Slack because an
+ * existing-agent target ignores it; a new agent without one is a field error on submit.
  */
 function projectBlock(projects: readonly ProjectOption[], defaultProjectId: string | null) {
-  const sorted = sortProjects(projects);
-  const chosen = sorted.find((project) => project.id === defaultProjectId);
+  const chosen = projects.find((project) => project.id === defaultProjectId);
   const initial = chosen === undefined ? {} : { initial_option: projectOption(chosen) };
-  const element = sorted.length > 0 && sorted.length <= MAX_OPTIONS
-    ? { type: "static_select", action_id: ACTION.project, placeholder: plain("Choose a project"), options: sorted.map(projectOption), ...initial }
-    : { type: "external_select", action_id: ACTION.project, placeholder: plain("Search projects"), min_query_length: 0, ...initial };
+  const element = { type: "external_select", action_id: ACTION.project, placeholder: plain("Search projects"), min_query_length: 0, ...initial };
   return { type: "input", block_id: BLOCK.project, optional: true, label: plain("Project (for a new agent)"), element };
 }
 
@@ -113,11 +110,6 @@ export function sendView(input: {
   defaultProjectId?: string | null;
   replyMode: SlackReplyMode;
 }) {
-  const options = [
-    { text: plain(clip(input.targets.newLabel, OPTION_TEXT_LIMIT)), value: NEW_AGENT_TARGET },
-    ...input.targets.agents.slice(0, 99).map((agent) => ({ text: plain(clip(agent.label, OPTION_TEXT_LIMIT)), value: agent.id })),
-  ];
-  const initialTarget = options.find((option) => option.value === input.defaultTarget) ?? options[0]!;
   const replies = (Object.keys(REPLY_MODE_LABELS) as SlackReplyMode[]).map((mode) => ({ text: plain(REPLY_MODE_LABELS[mode]), value: mode }));
   const initialReply = replies.find((option) => option.value === input.replyMode) ?? replies[0]!;
   return {
@@ -133,9 +125,15 @@ export function sendView(input: {
         type: "input",
         block_id: BLOCK.target,
         label: plain("Send to"),
-        element: { type: "static_select", action_id: ACTION.target, options, initial_option: initialTarget },
+        element: {
+          type: "external_select",
+          action_id: ACTION.target,
+          placeholder: plain("Search workspaces"),
+          min_query_length: 0,
+          initial_option: targetOption(input.targets.targets, input.defaultTarget),
+        },
       },
-      projectBlock(input.targets.projects ?? [], input.defaultProjectId ?? null),
+      projectBlock(input.targets.projects, input.defaultProjectId ?? null),
       {
         type: "input",
         block_id: BLOCK.instruction,
