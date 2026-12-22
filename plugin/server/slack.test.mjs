@@ -1082,6 +1082,43 @@ test("replacing a token never turns on what someone turned off", async () => {
   assert.deepEqual([s.slack.botToken, s.slack.enabled], [`${BOT}2`, false]);
 });
 
+test("a pop-up Slack won't open is said in the card, until one opens or a token is accepted; passing trouble isn't", async () => {
+  const slack = fakeSlack();
+  let answer = { ok: true };
+  const opened = [];
+  const fetch = async (url, init) => {
+    if (!url.endsWith("views.open")) return slack.fetch(url, init);
+    opened.push(answer);
+    if (answer instanceof Error) throw answer;
+    return { status: answer.status ?? 200, json: async () => answer };
+  };
+  await m.settings.updateSlack({ enabled: true, appToken: APP, botToken: BOT, ownerUserId: "U0ALICE" });
+  const runtime = m.runSlack({ fetch, WebSocket: slack.FakeWebSocket, paseo: { targets: async (publish) => publish(NO_TARGETS), send: async () => {}, recordFailure: async () => {} } });
+  await runtime.reconcile();
+  const ws = await waitFor(() => slack.sockets[0]);
+  ws.message({ type: "hello" });
+  const press = async (next) => { answer = next; const n = opened.length; ws.message({ ...shortcut(), envelope_id: `e-${n}` }); await waitFor(() => opened.length > n); await settle(); return runtime.connection(); };
+  const refused = { ok: false, error: "invalid_trigger_id" };
+  assert.deepEqual([(await press(refused)).state, runtime.connection().popupError], ["connected", "invalid_trigger_id"]);
+  // Nothing learned from these: what was said stays, and they never say it themselves.
+  const passing = [{ ok: false, error: "expired_trigger_id" }, { ok: false, error: "exchanged_trigger_id" }, { ok: false, error: "ratelimited" }, { status: 429 }, { ok: false, error: "internal_error" }, { status: 503 }, new Error("offline")];
+  for (const next of passing) assert.equal((await press(next)).popupError, "invalid_trigger_id");
+  assert.equal((await press({ ok: true })).popupError, null, "a pop-up opened");
+  for (const next of passing) assert.equal((await press(next)).popupError, null, JSON.stringify(next));
+  for (const box of ["app", "bot"]) {
+    await press(refused);
+    await runtime.accepted(box);
+    assert.equal(runtime.connection().popupError, null, `${box} token accepted`);
+  }
+  assert.equal((await press({ ok: false, error: "odd <b>code</b>" })).popupError, "unknown_error", "only a code is shown");
+  // A dead token is its own warning, not this one.
+  await press({ ok: true });
+  const dead = await press({ ok: false, error: "token_revoked" });
+  assert.deepEqual([dead.token, dead.popupError], ["bot", null]);
+  runtime.stop();
+  await m.settings.updateSlack({ enabled: false, appToken: null, botToken: null, ownerUserId: null });
+});
+
 test("someone who already has an app: a working token ticks step 1 without pressing Create", async () => {
   const s = setupUnder();
   const steps = () => m.slackSetupSteps({ appTokenPreview: s.slack.appToken, botTokenPreview: s.slack.botToken, ownerUserId: s.slack.ownerUserId }, { token: null });

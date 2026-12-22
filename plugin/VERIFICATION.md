@@ -2,11 +2,11 @@
 
 ## 2026-12-22 — Slack setup in one card
 
-`npm run verify`: 74 server checks, 106 node tests (60 in `server/slack.test.mjs`). New, all against a stand-in Slack:
+`npm run verify`: 74 server checks, 107 node tests (61 in `server/slack.test.mjs`). New, all against a stand-in Slack:
 each token checked before it's saved; a token in the wrong box; user, configuration and other text never sent; refused,
 revoked, limited and unreachable, in plain words and without the token; the second token connecting; a replacement not
 turning Slack back on; an app made earlier ticking step 1; the create link carrying exactly the manifest; the whole
-setup, with a bot token revoked later and replaced. Every state rendered on desktop and phone.
+setup, with a bot token revoked later and replaced; a pop-up Slack won't open, said until one opens. Every state rendered on desktop and phone.
 Not tested: Slack's own pages, including which one it shows after Create.
 
 ## 2026-12-22 — Slack "Send to" searches like Follow-up
