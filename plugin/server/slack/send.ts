@@ -3,6 +3,7 @@ import { LABEL_ORIGIN, buildAgentDeepLink } from "../../shared/contracts";
 import { NEW_AGENT_TARGET, channelLabel, composeSlackPrompt, slackAgentTitle } from "../../shared/slack";
 import { invokePlugin, requireServerId, withPaseo } from "../daemon";
 import { isDryRun } from "../send";
+import { sendToExisting } from "../send-message";
 import { profileProviderId, resolveDefaultMode, resolveDefaultProvider, resolveSelectedProfile } from "../resolve";
 import { settings } from "../settings";
 import type { SlackSendInput } from "./app";
@@ -17,7 +18,7 @@ import { WORKSPACE_TARGET, buildTargets, readFollowIndex, type FollowIndex, type
  * pairing, no bridge token, no page, so it works with the Chrome extension absent.
  *
  * A new agent gets its own worktree in the default project (git), or the project folder itself (not git); an existing
- * agent is messaged in place, steering a running turn rather than interrupting it, as the main-agent path does.
+ * agent is messaged in place, without ever replacing its turn (`sendToExisting`), as the main-agent path does.
  */
 
 type PaseoApi = PluginHandlerContext["paseo"];
@@ -198,10 +199,7 @@ export async function sendSlackToPaseo(input: SlackSendInput): Promise<void> {
       }
       const agent = await findSlackAgent(paseo as never, empty?.agentId ?? input.target);
       if (agent === null) throw new Error("That agent is archived or gone. Pick another one.");
-      if (!dryRun) {
-        if (sendMessage) await sendMessage(agent.id, prompt, { activeTurnBehavior: "steer" });
-        else await paseo.agents.ref(agent.id).send(prompt, { activeTurnBehavior: "steer" } as never);
-      }
+      if (!dryRun) await sendToExisting(paseo, sendMessage, agent.id, prompt);
       return { agentId: agent.id, workspaceLabel: agent.label, workspaceCreated: false, provider: "existing", modeId: null, dispatch: "main" as const, deepLink: buildAgentDeepLink({ serverId, agentId: agent.id }), agentTitle: agent.label };
     }
 

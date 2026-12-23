@@ -19,12 +19,13 @@ test("optional owner lookup fails closed for absent, old, broken or malformed co
   assert.equal(m.registeredAgent([agent("owner", { archivedAt: "yesterday" })], owner, "owned-workspace"), null);
   assert.equal(m.registeredAgent([agent("owner")], owner, "foreign"), null);
 });
-test("send steers the registering agent ahead of a newer main agent, and explicit new-agent sends still work", async () => {
+test("send messages the registering agent ahead of a newer main agent, and explicit new-agent sends still work", async () => {
   let owner = { workspaceId: "owned-workspace", agentId: "registered" };
   let receipt = { deliveryStatus: "queued", guidance: "Queued for after the current turn." };
   let agents = [agent("registered"), agent("newest-main", { title: "Main" })]; const sent = []; const created = [];
+  let rows = [{ turnId: "t-1", item: { type: "assistant_message" } }];
   const workspace = { id: "owned-workspace", name: "Owned", workspaceDirectory: "/fixture", gitRuntime: { currentBranch: "feature" } };
-  const paseo = { agents: { ref: a => ({ send: async (prompt, options) => sent.push({ id: a.id, prompt, options }) }) }, workspaces: { list: async () => ({ entries: [workspace] }), ref: () => ({ agents: { create: async input => { created.push(input); return { id: "new-agent" }; } } }) } };
+  const paseo = { agents: { ref: id => ({ refresh: async () => ({ agent: { id, status: "running", activeTurn: { turnId: "t-1" } } }), timeline: { refetch: async () => ({ entries: rows }) }, send: async (prompt, options) => sent.push({ id, prompt, options }) }) }, workspaces: { list: async () => ({ entries: [workspace] }), ref: () => ({ agents: { create: async input => { created.push(input); return { id: "new-agent" }; } } }) } };
   const m = await load("server/send.ts", {
     "./daemon": { withPaseo: f => f(paseo, async (id, prompt, options) => { sent.push({ id, prompt, options }); return receipt; }), requireServerId: async () => "server" },
     "./follow-up": { lookupPrOwner: async () => owner, registeredAgent: (all, o, w) => all.find(a => o && a.id === o.agentId && o.workspaceId === w && a.workspaceId === w && a.archivedAt == null) ?? null },
@@ -36,8 +37,9 @@ test("send steers the registering agent ahead of a newer main agent, and explici
   const request = { forge: "github", owner: "example", repo: "app", number: 1, prompt: "Fix conflicts", target: { kind: "existing", workspaceId: workspace.id } };
   const sentOwner = await m.handleSend({ ...request, agentDispatch: "main", followUpAgentId: "registered" }); assert.equal(sentOwner.agentId, "registered"); assert.equal(sent[0].options.activeTurnBehavior, "steer"); assert.equal(created.length, 0);
   assert.equal(sentOwner.deliveryStatus, "queued"); assert.equal(sentOwner.guidance, receipt.guidance);
-  receipt = undefined;
+  receipt = undefined; rows = [{ turnId: "t-0", item: { type: "assistant_message" } }];
   const old = await m.handleSend({ ...request, agentDispatch: "main" });
+  assert.equal(sent[1].options.activeTurnBehavior, "queue", "a turn that shows nothing yet is never replaced");
   assert.equal("deliveryStatus" in old, false); assert.equal("guidance" in old, false);
   assert.equal((await m.handleSend({ ...request, agentDispatch: "new" })).agentId, "new-agent"); assert.equal(created.length, 1);
   owner = null;

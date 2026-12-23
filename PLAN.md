@@ -178,8 +178,8 @@ destination choice, falling back to the plugin preference for older clients:
   `paseo.agents.create({ cwd, prompt, title, config: { provider, modeId? }, labels })`;
 - `main` with an existing target: list that project's agents, exclude archived agents and anything
   carrying `paseo.parent-agent-id`, then prefer an exact `Main` / `Main Agent` title, an open Paseo
-  tab, live status, and recent activity. Send to that agent with steering behavior so an active
-  turn is not interrupted.
+  tab, live status, and recent activity. Send to that agent without ever replacing its
+  turn (`plugin/server/send-message.ts`).
 
 New agents use:
 

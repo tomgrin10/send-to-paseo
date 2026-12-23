@@ -347,7 +347,8 @@ One failure mode that has already cost time elsewhere in this codebase's lineage
    nothing from pairing, the bridge token or the HTTP listener: it works with the extension absent. New agents get
    a `branch-off` worktree in the project the modal's project field picked (default `slack.defaultProjectId`;
    projects labelled and sorted as Paseo's New workspace screen does; a new agent with no project is a field error, and
-   skip-the-modal with no default project opens the modal) (Paseo names it); an existing agent is steered. Both tokens
+   skip-the-modal with no default project opens the modal) (Paseo names it); an existing agent is messaged through `sendToExisting`, like the main agent of a PR send
+   (`server/send-message.ts`, a-send-never-replaces-a-turn: steer only into a turn that already shows something, else queue). Both tokens
    live in `settings.json` (0600), never logged, previews only over RPC. The setup (`client/slack-setup.tsx`) creates
    the app from a link with the manifest in it, and its boxes send a paste to `send-to-paseo.slack.paste`
    (`server/slack/setup.ts`): which token it is decides where it goes, whatever the box; Slack is asked

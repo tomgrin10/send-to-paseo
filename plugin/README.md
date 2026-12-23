@@ -686,8 +686,9 @@ answer just keeps the generic wording.
 through the workspace's own handle so it joins that workspace record. With **Main workspace
 agent**, the plugin considers only non-archived root agents in the workspace: an exact `Main` or
 `Main Agent` title wins, then an open Paseo tab, live status, and recent activity. A non-empty
-`paseo.parent-agent-id` marks a delegated subagent and excludes it. The composed prompt is sent
-with steering behavior so a running turn is preserved rather than interrupted.
+`paseo.parent-agent-id` marks a delegated subagent and excludes it. The composed prompt
+joins a turn that is already at work, and waits behind one that is only starting, so it never replaces one. Paseo
+older than 0.18.2 can't hold a message, so there a send to a starting agent fails and says so.
 
 `target: {kind:"create"}` asks Paseo for a worktree checked out to the PR — the
 same request `paseo workspace create --isolation worktree --mode checkout-pr
