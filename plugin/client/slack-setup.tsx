@@ -4,7 +4,7 @@ import { copyText, useToast } from "@getpaseo/plugin/client/react-native";
 import { ExternalLink } from "@getpaseo/plugin/client/ui";
 import React, { useRef, useState } from "react";
 import { ActivityIndicator, Pressable, Text, TextInput, View } from "react-native";
-import { BASE_NAME, pasteSlackToken, slackCreateUrl, slackManifestText, slackSetupSteps, type SlackConfig, type SlackConnection, type SlackTokenBox } from "../shared/slack";
+import { BASE_NAME, pasteFailure, pasteSlackToken, slackCreateUrl, slackManifestText, slackSetupSteps, type SlackConfig, type SlackConnection, type SlackTokenBox } from "../shared/slack";
 import { appPages, explainSlackError, readToken } from "../shared/slack-setup/index.mjs";
 import { tabular, tint } from "./theme";
 
@@ -102,8 +102,10 @@ export function SlackSetup({ hostId, theme, compact, styles, config, connection,
       set(home, { text: result.trouble?.retry ? text : "", checking: false, trouble: result.trouble });
       if (result.saved !== null) setReplacing(null);
       onSaved();
-    } catch {
-      if (call === calls.current[home]) set(home, { checking: false, trouble: { problem: "Couldn't reach Paseo.", fix: "Check the connection to this machine, then try again.", retry: true } });
+    } catch (error) {
+      if (call !== calls.current[home]) return;
+      const trouble = pasteFailure(error);
+      set(home, { text: trouble.retry ? text : "", checking: false, trouble });
     }
   }
 
