@@ -71,14 +71,16 @@ test("the install advice is for the machine it's shown on", () => {
   for (const platform of ["win32", "darwin"]) assert.doesNotMatch(JSON.stringify(deps.installHints(platform)), /apt/);
 });
 
+// The first start of a program on a fresh Windows machine can take several seconds; the plugin's own 5 s is not what this checks.
+const FIRST_RUN = { timeoutMs: 60_000 };
 test("here: git is found and runs", async () => {
   const git = await deps.findGit();
   assert.ok(git, "git found");
-  assert.match((await deps.runProcess(git, ["--version"])).stdout, /^git version/);
+  assert.match((await deps.runProcess(git, ["--version"], FIRST_RUN)).stdout, /^git version/);
   // GitHub's Windows runner has the GitHub CLI too, in its usual folder.
   if (process.platform === "win32" && process.env.GITHUB_ACTIONS) {
     const gh = await deps.findGh();
     assert.match(gh ?? "", /\.exe$/i);
-    assert.match((await deps.runProcess(gh, ["--version"])).stdout, /^gh version/);
+    assert.match((await deps.runProcess(gh, ["--version"], FIRST_RUN)).stdout, /^gh version/);
   }
 });
