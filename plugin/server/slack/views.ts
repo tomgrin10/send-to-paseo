@@ -7,7 +7,7 @@ import {
   type SlackMessageRef,
   type SlackReplyMode,
 } from "../../shared/slack";
-import { searchProjects, targetOption, type TargetIndex } from "./targets";
+import { searchProjects, slackOption, targetOption, type TargetIndex } from "./targets";
 
 /**
  * Slack modal payloads (Block Kit), pure so the tests can read them. The message travels in the view's
@@ -23,7 +23,6 @@ export const MAX_OPTIONS = 100;
 
 const METADATA_LIMIT = 2_900;
 const QUOTE_LIMIT = 500;
-const OPTION_TEXT_LIMIT = 75;
 
 /** The message as metadata, trimming its text until the JSON fits Slack's limit. */
 export function encodeRef(ref: SlackMessageRef): string {
@@ -83,7 +82,7 @@ export function sortProjects(projects: readonly ProjectOption[]): ProjectOption[
 }
 
 function projectOption(project: ProjectOption) {
-  return { text: plain(clip(project.name, OPTION_TEXT_LIMIT)), value: project.id };
+  return slackOption(project.id, project.name);
 }
 
 /** The options for a typed project search, matched like "Send to"; nothing typed lists them in order. At most 100. */

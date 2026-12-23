@@ -13,8 +13,9 @@ import { agentDisplayTitle, isRoot, selectMainAgent, type ListedAgent } from "..
  * row of their own. A workspace with no root agent starts one there (`workspace:<id>`).
  */
 
-const TARGET_LIMIT = 100;
-/** Slack's cap on an option's text and on its description. */
+/** Fewer than Slack's 100: nobody reads further, and typing another letter is quicker. */
+const TARGET_LIMIT = 50;
+/** Slack's cap on an option's text. */
 const TEXT_LIMIT = 75;
 export const WORKSPACE_TARGET = "workspace:";
 
@@ -46,8 +47,9 @@ export type FollowIndex = ReadonlyMap<string, FollowWorkspace>;
 export interface TargetRow {
   /** An agent id, or `workspace:<id>` when the workspace has no agent yet. */
   value: string;
+  /** The workspace's name, or "Workspace › Agent". */
   label: string;
-  /** The second line when the search has nothing to explain. */
+  /** What follows the name when the search has nothing to explain. */
   detail: string;
   at: string | null;
   /** Started in the background by an agent or plugin: found by a search, left out of the recent list. */
@@ -59,17 +61,7 @@ export interface TargetIndex {
 }
 export const EMPTY_TARGETS: TargetIndex = { rows: new Map(), search: { entries: [] } };
 
-function clip(text: string, limit: number): string {
-  return text.length <= limit ? text : `${text.slice(0, limit - 1)}…`;
-}
 const time = (at: string | null) => { const t = at === null ? NaN : Date.parse(at); return Number.isFinite(t) ? t : 0; };
-const plain = (text: string) => ({ type: "plain_text", text, emoji: true });
-
-/** "Workspace › Agent" in 75 characters, both halves readable. */
-function subLabel(workspace: string, agent: string): string {
-  const full = `${workspace} › ${agent}`;
-  return full.length <= TEXT_LIMIT ? full : clip(`${clip(workspace, 36)} › ${agent}`, TEXT_LIMIT);
-}
 
 function sharedFields(workspace: TargetWorkspace, follow: FollowWorkspace | undefined, project: string): SearchDoc["fields"] {
   const fields: SearchDoc["fields"] = [];
@@ -123,7 +115,7 @@ export function buildTargets(workspaces: readonly TargetWorkspace[], agents: rea
     add(
       {
         value: main?.id ?? `${WORKSPACE_TARGET}${workspace.id}`,
-        label: clip(name, TEXT_LIMIT),
+        label: name,
         detail: main === null ? "No agent yet: starts one here" : mainTitle !== "" && mainTitle !== name ? mainTitle : project,
         at: workspace.activityAt ?? main?.updatedAt ?? null,
         background,
@@ -134,36 +126,75 @@ export function buildTargets(workspaces: readonly TargetWorkspace[], agents: rea
     for (const agent of roots) {
       if (agent === main) continue;
       const title = agentDisplayTitle(agent);
-      add({ value: agent.id, label: subLabel(name, title), detail: project, at: agent.updatedAt, background }, `${name} › ${title}`, fields);
+      add({ value: agent.id, label: `${name} › ${title}`, detail: project, at: agent.updatedAt, background }, `${name} › ${title}`, fields);
     }
   }
   // Root agents whose workspace Paseo didn't list: still reachable, by their own title.
   for (const agent of agents) {
     if (agent.archivedAt != null || !isRoot(agent) || listed.has(agent.workspaceId ?? "")) continue;
     const title = agentDisplayTitle(agent);
-    add({ value: agent.id, label: clip(title, TEXT_LIMIT), detail: "Agent", at: agent.updatedAt, background: false }, title, []);
+    add({ value: agent.id, label: title, detail: "Agent", at: agent.updatedAt, background: false }, title, []);
   }
   return { rows, search: indexDocs(docs) };
 }
 
 // ---------- Slack options ----------
 
+/**
+ * Exactly the two fields in Slack's own example for an external list. 2.9.0-rc.0 also sent a `description` (and `emoji`)
+ * and Slack showed "Nothing could be found"; it says nothing when it won't use an answer, so only what's documented goes.
+ */
 export interface SlackOption {
-  text: ReturnType<typeof plain>;
+  text: { type: "plain_text"; text: string };
   value: string;
-  description?: ReturnType<typeof plain>;
 }
-const NEW_OPTION: SlackOption = { text: plain("New agent"), value: NEW_AGENT_TARGET };
+
+/** What a character costs against Slack's limits: it escapes these three. */
+const COST: Record<string, number> = { "&": 5, "<": 4, ">": 4 };
+const cost = (text: string) => { let n = 0; for (const ch of text) n += COST[ch] ?? ch.length; return n; };
+/** One line, no outer spaces, at most `limit`, never half a character. */
+function fit(text: string, limit: number): string {
+  const line = text.replace(/[\u0000-\u001f\u007f\s]+/g, " ").replace(/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g, "").trim();
+  if (cost(line) <= limit) return line;
+  let out = "";
+  let used = 1;
+  for (const ch of line) {
+    used += COST[ch] ?? ch.length;
+    if (used > limit) break;
+    out += ch;
+  }
+  return `${out.trimEnd()}…`;
+}
+
+const SEPARATOR = " · ";
+/** The least room a reason gets beside a long name, and a mere detail beside any. */
+const REASON_ROOM = 36;
+const DETAIL_ROOM = 12;
+
+/** "Name · detail" in one option's text. A reason it matched may shorten the name; a mere detail only takes what's left. */
+export function slackOption(value: string, name: string, detail: (room: number) => string = () => "", reason = false): SlackOption {
+  const title = fit(name, TEXT_LIMIT) || value.slice(0, TEXT_LIMIT);
+  const lead = reason ? fit(title, TEXT_LIMIT - SEPARATOR.length - REASON_ROOM) : title;
+  const room = TEXT_LIMIT - SEPARATOR.length - cost(lead);
+  const rest = room < DETAIL_ROOM ? "" : fit(detail(room), room);
+  return { text: { type: "plain_text", text: rest === "" ? title : `${lead}${SEPARATOR}${rest}` }, value };
+}
+
+const NEW_OPTION: SlackOption = slackOption(NEW_AGENT_TARGET, "New agent");
 
 const VIA: Record<SearchField, string> = { name: "Name", branch: "Branch", pr: "PR", linked: "Linked", agent: "Agent", project: "Project", ask: "Goal" };
 
 function option(row: TargetRow, hit?: SearchHit): SlackOption {
-  let detail = row.detail;
-  // Why it matched, when the name doesn't show it: "PR #1402 Retry failed webhooks".
-  if (hit?.via) detail = `${VIA[hit.via.field]} ${excerpt(hit.via.text, hit.via.ranges, TEXT_LIMIT - VIA[hit.via.field].length - 3).text}`;
-  // The label was cut and took the matched word with it: show that part of the full title instead.
-  else if (hit?.titleRanges.some(([start, end]) => !row.label.includes(hit.title.slice(start, end)))) detail = excerpt(hit.title, hit.titleRanges.filter(([start, end]) => !row.label.includes(hit.title.slice(start, end))), TEXT_LIMIT - 2).text;
-  return { text: plain(row.label), value: row.value, ...(detail === "" ? {} : { description: plain(clip(detail, TEXT_LIMIT)) }) };
+  // Why it matched, when the name doesn't show it: "Oak · PR #1402 Retry failed webhooks".
+  if (hit?.via) {
+    const { field, text, ranges } = hit.via;
+    return slackOption(row.value, row.label, (room) => `${VIA[field]} ${excerpt(text, ranges, Math.max(8, room - VIA[field].length - 3), 8).text}`, true);
+  }
+  // The name is cut and took the matched word with it: show that part of it instead.
+  const shown = fit(row.label, TEXT_LIMIT);
+  const lost = hit?.titleRanges.filter(([start, end]) => !shown.includes(hit.title.slice(start, end))) ?? [];
+  if (hit !== undefined && lost.length > 0) return slackOption(row.value, row.label, (room) => excerpt(hit.title, lost, Math.max(8, room - 2), 8).text, true);
+  return slackOption(row.value, row.label, () => row.detail);
 }
 
 /** The option the modal opens on: the settings default, or New agent when that agent is gone. */
@@ -182,9 +213,15 @@ export function targetSuggestions(index: TargetIndex, query: string, now = Date.
     const recent = [...index.rows.values()].filter((row) => !row.background).sort((a, b) => time(b.at) - time(a.at) || a.label.localeCompare(b.label));
     return [NEW_OPTION, ...recent.slice(0, TARGET_LIMIT - 1).map((row) => option(row))];
   }
-  const hits = search(index.search, query, { now, limit: TARGET_LIMIT - 1, withLayouts }).map((hit) => option(index.rows.get(hit.key)!, hit));
+  const hits = searchTyped(index.search, query, TARGET_LIMIT - 1, now).map((hit) => option(index.rows.get(hit.key)!, hit));
   const meansNew = typed.every((word) => "new".startsWith(word) || "agent".startsWith(word));
   return meansNew ? [NEW_OPTION, ...hits] : [...hits, NEW_OPTION];
+}
+
+/** As typed first; another keyboard layout only when that finds nothing, since every layout is a whole search more. */
+function searchTyped(index: SearchIndex, query: string, limit: number, now = Date.now()): SearchHit[] {
+  const direct = search(index, query, { now, limit });
+  return direct.length > 0 ? direct : search(index, query, { now, limit, withLayouts });
 }
 
 /** The same matching over projects; nothing typed keeps the given order. */
@@ -192,7 +229,7 @@ export function searchProjects<T extends { id: string; name: string }>(projects:
   if (queryTokens(query).length === 0) return [...projects];
   const byId = new Map(projects.map((project) => [project.id, project]));
   const index = indexDocs(projects.map((project) => ({ key: project.id, title: project.name, group: "live", at: null, fields: [{ field: "name" as const, text: project.name }] })));
-  return search(index, query, { limit: Infinity, withLayouts }).map((hit) => byId.get(hit.key)!);
+  return searchTyped(index, query, Infinity).map((hit) => byId.get(hit.key)!);
 }
 
 // ---------- Follow-up's answers ----------

@@ -31,7 +31,8 @@ export interface SlackEnvelope {
 
 /** What to send back in the ack (`{ envelope_id, payload }`), and the work to run after the ack has gone. */
 export interface EnvelopeReply {
-  ack?: Record<string, unknown>;
+  /** A promise when the answer has to be read first; it must settle well inside Slack's 3 s. */
+  ack?: Record<string, unknown> | Promise<Record<string, unknown>>;
   after?: () => Promise<void>;
 }
 
@@ -213,16 +214,28 @@ export class SlackSocket {
       this.deps.log(`[send-to-paseo] Slack: couldn't handle a ${envelope.type} event: ${error instanceof Error ? error.message : String(error)}`);
     }
     // The ack goes first, always: Slack retries (and shows the user an error) after 3 s without one.
+    if (reply?.ack instanceof Promise) {
+      reply.ack.then(
+        (payload) => this.acknowledge(socket, envelope, payload, reply.after),
+        (error: unknown) => {
+          this.deps.log(`[send-to-paseo] Slack: couldn't answer a ${envelope.type} event: ${error instanceof Error ? error.message : String(error)}`);
+          this.acknowledge(socket, envelope, undefined, reply.after);
+        },
+      );
+      return;
+    }
+    this.acknowledge(socket, envelope, reply?.ack, reply?.after);
+  }
+
+  private acknowledge(socket: SlackWebSocketLike, envelope: SlackEnvelope, payload: Record<string, unknown> | undefined, after?: () => Promise<void>): void {
     try {
-      socket.send(JSON.stringify(reply?.ack === undefined ? { envelope_id: envelope.envelope_id } : { envelope_id: envelope.envelope_id, payload: reply.ack }));
+      socket.send(JSON.stringify(payload === undefined ? { envelope_id: envelope.envelope_id } : { envelope_id: envelope.envelope_id, payload }));
     } catch (error) {
       this.deps.log(`[send-to-paseo] Slack: couldn't ack an event: ${error instanceof Error ? error.message : String(error)}`);
     }
-    if (reply?.after !== undefined) {
-      reply.after().catch((error: unknown) => {
-        this.deps.log(`[send-to-paseo] Slack: ${envelope.type} work failed: ${error instanceof Error ? error.message : String(error)}`);
-      });
-    }
+    after?.().catch((error: unknown) => {
+      this.deps.log(`[send-to-paseo] Slack: ${envelope.type} work failed: ${error instanceof Error ? error.message : String(error)}`);
+    });
   }
 }
 
