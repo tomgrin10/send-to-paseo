@@ -7,8 +7,10 @@ import { Pressable, Switch, Text, TextInput, View } from "react-native";
 import {
   NEW_AGENT_TARGET,
   REPLY_MODE_LABELS,
+  completeSlack,
   getSlack,
   slackAppNames,
+  slackSetupOpen,
   updateSlack,
   type SlackConnection,
   type SlackReplyMode,
@@ -93,9 +95,9 @@ export function SlackSection<S extends Styles>({ hostId, theme, compact, styles,
       </View>
     );
   }
-  const { config, connection, projects, agents } = data;
+  const { config, connection, projects, agents } = completeSlack(data);
   const hasTokens = config.appTokenPreview !== null && config.botTokenPreview !== null;
-  const setupOpen = !hasTokens || connection.token !== null || (showSetup ?? (connection.popupError !== null || (config.ownerUserId === null && config.pendingClaim === null)));
+  const setupOpen = slackSetupOpen(config, connection, showSetup);
   const project = projects.find((entry) => entry.id === config.defaultProjectId) ?? null;
   const newLabel = project === null ? "New agent (choose a project)" : `New agent in ${project.name}`;
   const targetLabel = config.defaultTarget === NEW_AGENT_TARGET

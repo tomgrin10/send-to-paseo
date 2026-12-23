@@ -1,5 +1,11 @@
 # Verification log — `send-to-paseo` plugin
 
+## 2026-12-23 — the Slack card with a machine on an older plugin
+
+The new test fails without the defaults, and passes with them. `npm run verify`: 74 server checks, 117 node tests. It
+covers the four fields 2.9.0 added (`appId`, `teamName`, `token`, `popupError`) missing, present, and when the setup
+opens by itself. Not tested: two real machines on different versions.
+
 ## 2026-12-23 — git and gh on Windows
 
 Tests first: six of the seven new tests in `server/deps.test.mjs` failed on main, then passed. `npm run verify`: 74

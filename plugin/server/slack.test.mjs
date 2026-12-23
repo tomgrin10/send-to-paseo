@@ -1188,6 +1188,21 @@ test("someone who already has an app: a working token ticks step 1 without press
   assert.equal(m.slackSetupSteps({ appTokenPreview: "x", botTokenPreview: "x", ownerUserId: "U0ALICE" }, { token: "bot" }).tokens, false, "a lost token reopens that step");
 });
 
+test("a machine with an older plugin: fields it doesn't send mean nothing to report, not a warning", () => {
+  const { appId, teamName, ...config } = { appTokenPreview: "xapp…", botTokenPreview: "xoxb…", appId: null, teamName: null, ownerUserId: "U0ALICE", pendingClaim: null };
+  const old = m.completeSlack({ config, connection: { state: "connected", detail: null, since: null }, projects: [], agents: [] });
+  assert.deepEqual([old.connection.token, old.connection.popupError], [null, null], "no lost token, no pop-up warning");
+  assert.deepEqual([old.config.appId, old.config.teamName], [null, null], "links go to the list of apps, not to an app without an id");
+  assert.equal(m.slackSetupOpen(old.config, old.connection, null), false, "the setup doesn't open by itself");
+  // What a newer one does send is kept, and still opens it.
+  const now = m.completeSlack({ config: { ...config, appId: "A0EXAMPLE1", teamName: "Acme" }, connection: { state: "error", detail: "x", since: null, token: "bot", popupError: null } });
+  assert.deepEqual([now.config.appId, now.config.teamName, now.connection.token], ["A0EXAMPLE1", "Acme", "bot"]);
+  assert.equal(m.slackSetupOpen(now.config, now.connection, false), true, "a lost token opens it even after Hide");
+  assert.equal(m.slackSetupOpen(old.config, { token: null, popupError: "invalid_trigger_id" }, null), true);
+  assert.equal(m.slackSetupOpen(old.config, { token: null, popupError: "invalid_trigger_id" }, false), false, "Hide works");
+  assert.equal(m.slackSetupOpen({ ...old.config, botTokenPreview: null }, old.connection, false), true, "no tokens: nothing else to show");
+});
+
 test("the create link carries the whole manifest with the owner's name, and nothing else", () => {
   const url = new URL(m.slackCreateUrl("alice"));
   assert.equal(url.origin + url.pathname, "https://api.slack.com/apps");
