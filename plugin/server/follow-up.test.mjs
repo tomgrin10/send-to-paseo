@@ -32,7 +32,7 @@ test("send messages the registering agent ahead of a newer main agent, and expli
     "./gh": { lookupPr: async () => ({ pr: { number: 1, title: "Fixture", headBranch: "feature", baseBranch: "main", state: "OPEN", url: "https://github.com/example/app/pull/1" }, outage: null }) },
     "./settings": { settings: { read: async () => ({ agentDispatch: "new" }), recordSend: async () => {} } },
     "./resolve": { resolveProject: async () => ({ projectId: "project", name: "app", path: "/fixture" }), listProjectWorkspaces: async () => [workspace], resolveSelectedProfile: async () => null, resolveDefaultProvider: async () => "fixture", resolveDefaultMode: async () => undefined, profileProviderId: () => null },
-    "./main-agent": { listProjectAgents: async () => agents, selectMainAgent: all => all.find(a => a.title === "Main") ?? null, agentDisplayTitle: a => a.title, agentProvider: a => a.provider },
+    "./main-agent": { listWorkspaceAgents: async () => agents, selectMainAgent: all => all.find(a => a.title === "Main") ?? null, agentDisplayTitle: a => a.title, agentProvider: a => a.provider },
   });
   const request = { forge: "github", owner: "example", repo: "app", number: 1, prompt: "Fix conflicts", target: { kind: "existing", workspaceId: workspace.id } };
   const sentOwner = await m.handleSend({ ...request, agentDispatch: "main", followUpAgentId: "registered" }); assert.equal(sentOwner.agentId, "registered"); assert.equal(sent[0].options.activeTurnBehavior, "steer"); assert.equal(created.length, 0);

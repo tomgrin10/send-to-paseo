@@ -54,10 +54,17 @@ interface ClientModule {
     reconnect: { enabled: boolean };
     connectTimeoutMs: number;
     suppressSendErrors: boolean;
+    capabilities: Record<string, boolean>;
     password?: string;
     webSocketFactory?: ReturnType<typeof webSocketFactory>;
   }) => DaemonClient;
 }
+
+/**
+ * What this client says it can take (a-workspace-needs-no-project). Since Paseo 0.22 a workspace can have no project, and
+ * without this Paseo leaves those, and their agents, out of every answer. A host that doesn't know it ignores it.
+ */
+const CLIENT_CAPABILITIES = { projectless_workspaces: true };
 
 let clientModule: ClientModule | null = null;
 /** The `ws` package Paseo's client ships with, or null when this host has none (the client then keeps its default). */
@@ -175,6 +182,7 @@ async function openDaemon(): Promise<DaemonClient> {
     reconnect: { enabled: false },
     connectTimeoutMs: CONNECT_TIMEOUT_MS,
     suppressSendErrors: true,
+    capabilities: CLIENT_CAPABILITIES,
     // Omitted rather than passed as "" when there is none, so a daemon without
     // auth is unaffected.
     ...(password === undefined ? {} : { password }),

@@ -23,8 +23,9 @@ export const WORKSPACE_TARGET = "workspace:";
 export interface TargetWorkspace {
   id: string;
   name: string;
-  projectId?: string;
-  projectDisplayName: string;
+  /** A workspace can have no project (Paseo 0.22): then these are null. */
+  projectId?: string | null;
+  projectDisplayName: string | null;
   projectCustomName?: string | null;
   branch?: string | null;
   gitRuntime?: { currentBranch?: string | null } | null;
@@ -61,9 +62,10 @@ export interface TargetIndex {
 }
 export const EMPTY_TARGETS: TargetIndex = { rows: new Map(), search: { entries: [] } };
 
+const NO_PROJECT = "No project";
 const time = (at: string | null) => { const t = at === null ? NaN : Date.parse(at); return Number.isFinite(t) ? t : 0; };
 
-function sharedFields(workspace: TargetWorkspace, follow: FollowWorkspace | undefined, project: string): SearchDoc["fields"] {
+function sharedFields(workspace: TargetWorkspace, follow: FollowWorkspace | undefined, project: string | null): SearchDoc["fields"] {
   const fields: SearchDoc["fields"] = [];
   if (follow && follow.title !== workspace.name) fields.push({ field: "name", text: follow.title });
   const branch = workspace.branch ?? workspace.gitRuntime?.currentBranch ?? null;
@@ -78,7 +80,7 @@ function sharedFields(workspace: TargetWorkspace, follow: FollowWorkspace | unde
   for (const text of prs.values()) fields.push({ field: "pr", text });
   for (const stack of new Set((follow?.prs ?? []).map((pr) => pr.stack))) if (stack && stack !== branch && !stack.startsWith("PR #")) fields.push({ field: "branch", text: stack });
   for (const text of new Set(follow?.linked ?? [])) if (text) fields.push({ field: "linked", text });
-  fields.push({ field: "project", text: project });
+  if (project) fields.push({ field: "project", text: project });
   if (follow?.goal && follow.goal !== follow.title) fields.push({ field: "ask", text: follow.goal });
   return fields;
 }
@@ -116,7 +118,7 @@ export function buildTargets(workspaces: readonly TargetWorkspace[], agents: rea
       {
         value: main?.id ?? `${WORKSPACE_TARGET}${workspace.id}`,
         label: name,
-        detail: main === null ? "No agent yet: starts one here" : mainTitle !== "" && mainTitle !== name ? mainTitle : project,
+        detail: main === null ? "No agent yet: starts one here" : mainTitle !== "" && mainTitle !== name ? mainTitle : (project ?? NO_PROJECT),
         at: workspace.activityAt ?? main?.updatedAt ?? null,
         background,
       },
@@ -126,7 +128,7 @@ export function buildTargets(workspaces: readonly TargetWorkspace[], agents: rea
     for (const agent of roots) {
       if (agent === main) continue;
       const title = agentDisplayTitle(agent);
-      add({ value: agent.id, label: `${name} › ${title}`, detail: project, at: agent.updatedAt, background }, `${name} › ${title}`, fields);
+      add({ value: agent.id, label: `${name} › ${title}`, detail: project ?? NO_PROJECT, at: agent.updatedAt, background }, `${name} › ${title}`, fields);
     }
   }
   // Root agents whose workspace Paseo didn't list: still reachable, by their own title.

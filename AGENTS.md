@@ -389,6 +389,11 @@ One failure mode that has already cost time elsewhere in this codebase's lineage
    then again with Follow-up's (`follow.list` and `follow.linked-index`, the reads its Home uses). Follow-up absent
    means Paseo's fields only; slow or starting up keeps its last answer. Agents are read across every page
    (`listLiveAgents`): most are subagents, so one page holds only a few root agents.
+11. **Invariant: a workspace needs no project (a-workspace-needs-no-project).** Since Paseo 0.22 a workspace's project fields
+   can be null, though the pinned SDK types still say they're strings. The daemon hides such workspaces and their agents from a client that
+   doesn't declare `projectless_workspaces` (`server/daemon.ts`). Never pass a null project id as a filter
+   (`listWorkspaceAgents`), and never print or search a null name. A pull request is offered one only when Follow-up tracks it
+   there (`offeredWorkspaces`). Test: `server/projectless.test.mjs`.
 
 There are no `setInterval`s in the plugin server, and there must not be: the rate-limit window
 is pruned lazily on each request precisely because a live timer in this subprocess is what hangs
