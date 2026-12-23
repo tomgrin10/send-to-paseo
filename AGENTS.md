@@ -391,7 +391,9 @@ teardown. The exceptions are the shared daemon's background reconnect (a one-sho
 `setTimeout` that `closeDaemon` clears) the Needs you reporter's resend (one-shot, unref'd, cleared by its `stop()`) and the Slack socket's reconnect (one-shot,
 unref'd, cleared by `SlackSocket.stop()`, which plugin teardown calls). Every external command goes through `server/deps.ts`, which resolves a real executable
 and `execFile`s it with an argv array; a lookup that bypasses it also bypasses the well-known-path
-probe and the self-check.
+probe and the self-check. On Windows the executable is the `.exe` (or `.com`): `fs.access` and `execFile` don't apply
+`PATHEXT`, and Node won't run a `.cmd` or `.bat` without a shell (#78). `server/deps.test.mjs` tests every platform's
+lookup on any machine, and CI's `windows` job runs it on a real one.
 
 
 ### Extension
@@ -491,7 +493,7 @@ the mock bridge.
 
 ```sh
 cd plugin
-npm run verify                           # typecheck + 74 server checks + 109 node tests (host-client, settings, main-agent, follow-up, daemon-connection, daemon-endpoint, attention, slack) + 10 agent-tools/chat + 1 native-tools; never touches ~/.config/gh
+npm run verify                           # typecheck + 74 server checks + 116 node tests (host-client, settings, deps, main-agent, follow-up, daemon-connection, daemon-endpoint, attention, slack) + 10 agent-tools/chat + 1 native-tools; never touches ~/.config/gh
 paseo plugin reload send-to-paseo && paseo plugin ls   # needs PASEO_PASSWORD on an authed daemon
 paseo plugin logs send-to-paseo          # expect the three dependency self-check lines, no stack traces
 time paseo plugin reload send-to-paseo   # must finish in seconds, twice — proves no reload hang

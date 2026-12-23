@@ -1,8 +1,8 @@
 import { execFile } from "node:child_process";
-import { access } from "node:fs/promises";
+import { access, stat } from "node:fs/promises";
 import { constants } from "node:fs";
 import { homedir, platform } from "node:os";
-import { delimiter, isAbsolute, join } from "node:path";
+import { posix, win32 } from "node:path";
 
 /**
  * Every external command the plugin depends on, where it lives, and whether it
@@ -59,61 +59,98 @@ const EXEC_TIMEOUT_MS = 5_000;
  *   /snap/bin                      Ubuntu snaps (`snap install gh`)
  *   /usr/local/git/bin             the standalone macOS git installer
  */
-function wellKnownBinDirs(): string[] {
+const POSIX_BIN_DIRS = [
+  "/opt/homebrew/bin",
+  "/usr/local/bin",
+  "/usr/bin",
+  "/bin",
+  "/opt/local/bin",
+  "~/.local/bin",
+  "/home/linuxbrew/.linuxbrew/bin",
+  "/snap/bin",
+  "/usr/local/git/bin",
+];
+
+/** The machine a lookup runs on. Tests pass a made-up one. */
+export interface LookupHost {
+  platform: NodeJS.Platform;
+  env: NodeJS.ProcessEnv;
+  home: string;
+  /** Whether this exact path is a file that can be run. */
+  runs(path: string): Promise<boolean>;
+}
+
+const thisHost = (): LookupHost => ({ platform: platform(), env: process.env, home: homedir(), runs: isExecutable });
+
+/**
+ * The same list for Windows: the git, GitHub CLI and Tailscale installers (for everyone, and git's for one user),
+ * Scoop, and Chocolatey.
+ */
+function windowsBinDirs({ env, home }: LookupHost): string[] {
+  const programs = env.ProgramFiles || "C:\\Program Files";
+  return [
+    win32.join(programs, "Git", "cmd"),
+    win32.join(programs, "GitHub CLI"),
+    win32.join(programs, "Tailscale"),
+    win32.join(env.LOCALAPPDATA || win32.join(home, "AppData", "Local"), "Programs", "Git", "cmd"),
+    win32.join(home, "scoop", "shims"),
+    win32.join(env.ProgramData || "C:\\ProgramData", "chocolatey", "bin"),
+  ];
+}
+
+function wellKnownBinDirs(host: LookupHost): string[] {
   // Escape hatch, and the only way to switch the probe off. A user whose tools
   // live somewhere exotic (`~/bin`, a Nix profile) can point the plugin at it
   // without editing PATH for the whole Paseo app; the plugin's own test suite
-  // uses it to simulate a machine with nothing installed. Replaces the list
-  // below rather than adding to it, so it can express "nowhere".
-  const override = process.env.SEND_TO_PASEO_BIN_DIRS;
-  if (override !== undefined && override !== "") return override.split(delimiter);
-  return [
-    "/opt/homebrew/bin",
-    "/usr/local/bin",
-    "/usr/bin",
-    "/bin",
-    "/opt/local/bin",
-    join(homedir(), ".local", "bin"),
-    "/home/linuxbrew/.linuxbrew/bin",
-    "/snap/bin",
-    "/usr/local/git/bin",
-  ];
+  // uses it to simulate a machine with nothing installed. Replaces the lists
+  // here rather than adding to them, so it can express "nowhere".
+  const override = host.env.SEND_TO_PASEO_BIN_DIRS;
+  if (override !== undefined && override !== "") return override.split(pathFor(host).delimiter);
+  if (host.platform === "win32") return windowsBinDirs(host);
+  return POSIX_BIN_DIRS.map((dir) => (dir.startsWith("~/") ? posix.join(host.home, dir.slice(2)) : dir));
 }
+
+const pathFor = (host: LookupHost) => (host.platform === "win32" ? win32 : posix);
 
 async function isExecutable(candidate: string): Promise<boolean> {
   try {
     await access(candidate, constants.X_OK);
-    return true;
+    // A folder can be "executable" too, and on Windows X_OK only means it exists.
+    return (await stat(candidate)).isFile();
   } catch {
     return false;
   }
 }
 
 /**
+ * The files a program's path can mean. Windows keeps it as `git.exe`, and neither `fs.access` nor `execFile` adds the
+ * extension (PATHEXT is the shell's), so the full name is what we look for and what we run. Only `.exe` and `.com`:
+ * Node refuses to run a `.cmd` or `.bat` without a shell, and nothing here uses one.
+ */
+function fileNames(candidate: string, host: LookupHost): string[] {
+  if (host.platform !== "win32" || win32.extname(candidate) !== "") return [candidate];
+  return [`${candidate}.exe`, `${candidate}.com`];
+}
+
+/**
  * Finds a real binary without a shell: an explicit override, then `$PATH`, then
- * the well-known install locations the daemon's PATH probably omits.
- *
- * `delimiter` rather than a literal ":" so the PATH split is correct on every
- * platform Node runs on.
+ * the well-known install locations the daemon's PATH probably omits. Returns the
+ * path to run, extension included.
  */
 export async function resolveBinary(
   name: string,
   preferred: readonly string[],
+  host: LookupHost = thisHost(),
 ): Promise<string | null> {
-  for (const candidate of preferred) {
-    if (candidate !== "" && (await isExecutable(candidate))) return candidate;
-  }
-  const searched = [
-    ...(process.env.PATH ?? "").split(delimiter),
+  const { delimiter, isAbsolute, join } = pathFor(host);
+  const dirs = [
+    ...(host.env.PATH ?? "").split(delimiter),
     // Only after PATH: an explicit user PATH must always win over our guesses.
-    ...wellKnownBinDirs(),
-  ];
-  const seen = new Set<string>();
-  for (const dir of searched) {
-    if (dir === "" || !isAbsolute(dir) || seen.has(dir)) continue;
-    seen.add(dir);
-    const candidate = join(dir, name);
-    if (await isExecutable(candidate)) return candidate;
+    ...wellKnownBinDirs(host),
+  ].filter((dir) => dir !== "" && isAbsolute(dir));
+  const candidates = [...preferred.filter((path) => path !== ""), ...dirs.map((dir) => join(dir, name))];
+  for (const candidate of new Set(candidates.flatMap((path) => fileNames(path, host)))) {
+    if (await host.runs(candidate)) return candidate;
   }
   return null;
 }
@@ -222,17 +259,26 @@ export function ghEnv(): NodeJS.ProcessEnv {
 // Install advice
 // ---------------------------------------------------------------------------
 
-const isMac = platform() === "darwin";
-
 /** Bare commands, per CONTRACT.md: `hint` carries shell commands unquoted. */
-export const INSTALL_HINT = {
-  git: isMac
-    ? "Install git: xcode-select --install"
-    : "Install git: sudo apt install git (or your distribution's package manager)",
-  gh: isMac
-    ? "Install the GitHub CLI: brew install gh"
-    : "Install the GitHub CLI: sudo apt install gh (see cli.github.com for other distributions)",
-} as const;
+export function installHints(on: NodeJS.Platform): { git: string; gh: string } {
+  if (on === "win32") {
+    return {
+      git: "Install git: winget install --id Git.Git",
+      gh: "Install the GitHub CLI: winget install --id GitHub.cli",
+    };
+  }
+  if (on === "darwin") {
+    return {
+      git: "Install git: xcode-select --install",
+      gh: "Install the GitHub CLI: brew install gh",
+    };
+  }
+  return {
+    git: "Install git: sudo apt install git (or your distribution's package manager)",
+    gh: "Install the GitHub CLI: sudo apt install gh (see cli.github.com for other distributions)",
+  };
+}
+export const INSTALL_HINT = installHints(platform());
 
 // ---------------------------------------------------------------------------
 // Snapshot
