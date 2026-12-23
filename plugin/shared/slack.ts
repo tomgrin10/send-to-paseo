@@ -441,3 +441,26 @@ export function slackSetupSteps(
     used: config.ownerUserId !== null,
   };
 }
+
+/**
+ * One app shows several machines, and another one may run an older plugin that doesn't send the newer fields. Missing
+ * reads as null, "nothing to report"; compared with `=== null` as it came, it would show a warning or a broken link.
+ */
+export function completeSlack<T extends { config: SlackConfig; connection: SlackConnection }>(data: T): T {
+  const { config, connection } = data;
+  return {
+    ...data,
+    config: { ...config, appId: config.appId ?? null, teamName: config.teamName ?? null },
+    connection: { ...connection, token: connection.token ?? null, popupError: connection.popupError ?? null },
+  };
+}
+
+/** Whether the setup shows. `chosen`: what the person last picked with Setup / Hide setup, null when they haven't. */
+export function slackSetupOpen(
+  config: Pick<SlackConfig, "appTokenPreview" | "botTokenPreview" | "ownerUserId" | "pendingClaim">,
+  connection: Pick<SlackConnection, "token" | "popupError">,
+  chosen: boolean | null,
+): boolean {
+  if (config.appTokenPreview === null || config.botTokenPreview === null || connection.token !== null) return true;
+  return chosen ?? (connection.popupError !== null || (config.ownerUserId === null && config.pendingClaim === null));
+}
