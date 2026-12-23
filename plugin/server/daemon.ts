@@ -282,7 +282,7 @@ export async function invokePlugin(plugin: string, method: string, input: unknow
 }
 
 /** The low-level client preserves receipts that the high-level SDK currently discards. */
-export type AgentMessageSender = (agentId: string, text: string, options: { activeTurnBehavior: "steer" }) => Promise<unknown>;
+export type AgentMessageSender = (agentId: string, text: string, options: { activeTurnBehavior: "steer" | "queue" }) => Promise<unknown>;
 
 /** Runs work in a scoped SDK view, preserving access to the held connection's receipt. */
 export async function withPaseo<T>(work: (paseo: PaseoApi, sendMessage?: AgentMessageSender) => Promise<T>): Promise<T> {

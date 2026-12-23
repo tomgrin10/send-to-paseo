@@ -17,7 +17,7 @@ Send queries this narrow read-only RPC on the destination daemon. The optional `
 preview keeps the existing `mainAgent` root heuristic intact. The updated extension prefers the
 registered workspace across machine routes and labels its agent explicitly. Choosing a new agent
 still creates one. `followUpAgentId` opts a send into the registration; the plugin validates it
-again against the current project, workspace and live agent and steers that exact agent. A stale
+again against the current project, workspace and live agent and messages that exact agent. A stale
 preview fails without sending to someone else. A fresh `capabilities.followUpRouting` ping at each
 hop prevents a downgraded bridge from stripping the optional binding and dispatching elsewhere. Older or unavailable companions leave standalone
 matching usable; a send already bound to a registration fails until refreshed.

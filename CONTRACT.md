@@ -541,8 +541,8 @@ Provider/profile/mode resolution applies only when the plugin creates an agent. 
 effective `agentDispatch` (its per-send value, otherwise the plugin preference) is `"main"` and
 the target is an existing workspace with an eligible root agent,
 the plugin sends the composed prompt to that agent instead; request `provider` and `modeId` do not
-change an existing agent. The send uses steering behavior so an active turn is preserved rather
-than implicitly interrupted. If listing agents fails, the send fails rather than silently
+change an existing agent. The send never replaces an active turn: it joins one that is already
+at work, and otherwise waits behind it. If listing agents fails, the send fails rather than silently
 creating a duplicate; if listing succeeds but finds no eligible root, it falls back to creation.
 
 Before this existed the plugin sent `config: { provider }` and nothing else, so Claude's

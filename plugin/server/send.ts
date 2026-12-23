@@ -29,6 +29,7 @@ import {
   resolveStackBranches,
 } from "./resolve";
 import { settings } from "./settings";
+import { AgentBusyError, sendToExisting } from "./send-message";
 import { lookupPrOwner, registeredAgent } from "./follow-up";
 import {
   agentDisplayTitle,
@@ -346,17 +347,7 @@ export async function handleSend(request: SendRequest): Promise<SendResponse> {
       dispatch = "main";
       if (!dryRun) {
         try {
-          // The public 0.9 SDK forwards this supported daemon option but omits
-          // it from PaseoAgentSendOptions. Steering preserves a running main
-          // agent's current turn instead of implicitly interrupting it.
-          const receipt: unknown = sendMessage
-            ? await sendMessage(mainAgent.id, composedPrompt, { activeTurnBehavior: "steer" })
-            : await paseo.agents.ref(mainAgent).send(
-            composedPrompt,
-            { activeTurnBehavior: "steer" } as Parameters<
-              ReturnType<PaseoApi["agents"]["ref"]>["send"]
-            >[1] & { activeTurnBehavior: "steer" },
-          );
+          const receipt = await sendToExisting(paseo, sendMessage, mainAgent.id, composedPrompt);
           if (receipt && typeof receipt === "object") {
             const value = receipt as { deliveryStatus?: unknown; guidance?: unknown };
             delivery = {
@@ -365,6 +356,7 @@ export async function handleSend(request: SendRequest): Promise<SendResponse> {
             };
           }
         } catch (error) {
+          if (error instanceof AgentBusyError) throw new BridgeError("agent_create_failed", error.message);
           throw new BridgeError(
             "agent_create_failed",
             `Paseo refused to message the main agent: ${
