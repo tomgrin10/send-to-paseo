@@ -372,8 +372,12 @@ One failure mode that has already cost time elsewhere in this codebase's lineage
    `shared/layout-swap/`. Never write a second matcher or order here; change the kit. A workspace's row sends to its
    main agent (Follow-up's `mainAgentId`, else `selectMainAgent`); a workspace with no root agent is
    `workspace:<id>` and starts one there, unless one has started by the time of the send. The row leads with the
-   workspace's name; `description` says why it matched when the name doesn't show it. Every option text and
-   description is 1 to 75 characters and an answer at most 100 options, or Slack drops the whole answer. New agent is
+   workspace's name, followed by why it matched when the name doesn't show it. An option is `{ text, value }` and
+   nothing else, made by `slackOption`: 2.9.0-rc.0 also sent `description` and `emoji`, and a real pop-up showed
+   "Nothing could be found" (2026-12-23; the cause isn't proven, Slack gives no error for an answer it won't use).
+   Text is at most 75 as Slack escapes it, an answer at most 50 options. `server/strict-slack.test-helper.mjs` stands in
+   for the menu and refuses what Slack might: put a new rule there before code that depends on it. Every search leaves
+   one log line, numbers only. New agent is
    always in the answer: first with nothing typed or while typing "new agent", else last.
    A `block_suggestion` must be answered in its ack, so it reads an index in memory (`app.ts` `options`), refreshed
    when a modal opens and never per key, for the owner only. `targetReader` (`send.ts`) publishes Paseo's part first,
@@ -487,7 +491,7 @@ the mock bridge.
 
 ```sh
 cd plugin
-npm run verify                           # typecheck + 74 server checks + 107 node tests (host-client, settings, main-agent, follow-up, daemon-connection, daemon-endpoint, attention, slack) + 10 agent-tools/chat + 1 native-tools; never touches ~/.config/gh
+npm run verify                           # typecheck + 74 server checks + 109 node tests (host-client, settings, main-agent, follow-up, daemon-connection, daemon-endpoint, attention, slack) + 10 agent-tools/chat + 1 native-tools; never touches ~/.config/gh
 paseo plugin reload send-to-paseo && paseo plugin ls   # needs PASEO_PASSWORD on an authed daemon
 paseo plugin logs send-to-paseo          # expect the three dependency self-check lines, no stack traces
 time paseo plugin reload send-to-paseo   # must finish in seconds, twice — proves no reload hang
