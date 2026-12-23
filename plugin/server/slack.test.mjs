@@ -8,6 +8,7 @@ import { createRequire } from "node:module";
 import { mkdtemp, readFile, writeFile, mkdir, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { answerProblem, optionProblem, slackMenu } from "./strict-slack.test-helper.mjs";
 
 const require = createRequire(import.meta.url);
 async function load(contents) {
@@ -136,6 +137,7 @@ function fakeApp(settings0, overrides = {}) {
 
 async function run(handler, envelope) {
   const reply = handler(envelope);
+  if (reply?.ack instanceof Promise) reply.ack = await reply.ack;
   await reply?.after?.();
   return reply;
 }
@@ -599,16 +601,17 @@ test("projects are searched by word, from the list the modal opened with, at mos
 
 // "Send to" search. Every workspace, title, branch and number below is invented.
 const found = (index, query) => m.targetSuggestions(index, query, NOW).map((o) => o.value).filter((v) => v !== "new");
-const options = (index, query) => m.targetSuggestions(index, query, NOW).map((o) => [o.value, o.text.text, o.description?.text]);
+/** Value, the name, and what follows it. */
+const options = (index, query) => m.targetSuggestions(index, query, NOW).map((o) => [o.value, ...o.text.text.split(" · ")]);
 
 test("Send to finds every live workspace, not just the 20 most recent agents", () => {
   const spaces = Array.from({ length: 140 }, (_, i) => space(`w-${i}`, i === 139 ? "Harbor lights" : `Kiln ${i}`, { activityAt: ago(i) }));
   const index = m.buildTargets(spaces, spaces.map((s, i) => agent(`a-${i}`, s.id, "Main")), null);
   assert.deepEqual(found(index, "harbor"), ["a-139"]);
   const all = m.targetSuggestions(index, "", NOW);
-  assert.equal(all.length, 100, "Slack's cap");
+  assert.equal(all.length, 50);
   assert.deepEqual(all.slice(0, 3).map((o) => o.value), ["new", "a-0", "a-1"], "New agent, then the most recent");
-  assert.equal(m.targetSuggestions(index, "kiln", NOW).length, 100);
+  assert.equal(m.targetSuggestions(index, "kiln", NOW).length, 50);
 });
 
 test("a workspace is found by its name, branch, PR, linked item, agent, project and goal, and says why", () => {
@@ -646,10 +649,9 @@ test("a typo, two words across fields, a wrong keyboard layout; and a wrong numb
 test("the workspace's name leads, and nothing is over Slack's 75 characters", () => {
   const long = "A very long agent title that goes on about the export worker and never seems to stop talking";
   const index = m.buildTargets([space("w-1", "Lantern"), space("w-2", `Harbor ${"x".repeat(90)}`)], [agent("a-1", "w-1", long), agent("a-2", "w-2", "Main"), agent("a-3", "w-2", long, { updatedAt: ago(5) })], null);
-  assert.equal(options(index, "lantern")[0][1], "Lantern", "a long agent title doesn't push it out");
+  assert.match(options(index, "lantern")[0][1], /^Lantern$/, "a long agent title doesn't push it out");
   for (const query of ["", "worker", "harbor", "talking"]) for (const o of m.targetSuggestions(index, query, NOW)) {
-    assert.ok(o.text.text.length <= 75 && (o.description?.text.length ?? 1) <= 75, JSON.stringify(o));
-    assert.ok((o.description?.text.length ?? 1) > 0);
+    assert.equal(optionProblem(o), null, JSON.stringify(o));
   }
   assert.match(options(index, "talking")[0][2], /talking/, "the matched word stays in view");
 });
@@ -663,6 +665,63 @@ test("a workspace sends to its main agent; its other root agents have rows of th
   assert.deepEqual(found(index, "copy"), ["a-new"], "the other agent's title leads to that agent");
   assert.deepEqual(found(index, "quokka"), ["a-main"], "a helper's title finds its workspace");
   assert.deepEqual(options(index, "harbor")[0], ["workspace:w-2", "Harbor", "No agent yet: starts one here"]);
+});
+
+test("Slack shows what we answer: every list, first and typed, is one it takes", () => {
+  const hard = [
+    ["w-1", "Lantern & harbor <beta> & more & more & more & more & more & more & more & more"], ["w-2", `Lantern ${"\u{1F6A2}".repeat(60)}`],
+    ["w-3", "  Lantern\n\twith   spaces  "], ["w-4", `${"very long name ".repeat(9)}lantern`], ["w-5", "Kiln"], ["w-6", "Lantern"],
+  ];
+  const spaces = hard.map(([id, name], i) => space(id, name, { branch: i === 4 ? `fix/${"a".repeat(70)}-lantern` : null }));
+  const agents = [...spaces.map((s, i) => agent(`a-${i}`, s.id, `Lantern & ${"\u{1F527}".repeat(50)} helper`)), agent("a-9", "w-6", "Lantern & <co>".repeat(9), { updatedAt: ago(9) })];
+  const follow = m.readFollowIndex({ workspaces: [{ id: "w-5", title: "Kiln", mainAgentId: "a-4", goal: `Say "A & B" ${"<x>".repeat(40)} lantern`, prs: [{ key: "example/app#1402", number: 1402, snapshot: { title: `Retry & ${"\u{1F6A2}".repeat(50)} lantern` } }] }] }, null);
+  const index = m.buildTargets(spaces, agents, follow);
+  for (const query of ["", "l", "lan", "lantern", "1402", "retry", "helper", "say", "nothing like it"]) {
+    const menu = slackMenu();
+    const payload = { options: m.targetSuggestions(index, query, NOW) };
+    assert.equal(answerProblem(payload), null, `${JSON.stringify(query)}: ${answerProblem(payload)}`);
+    const rows = menu.answer(payload);
+    assert.ok(Array.isArray(rows) && rows.includes("New agent"), `${query}: ${rows}`);
+  }
+  assert.equal(optionProblem(m.targetOption(index, "a-5")), null, "the option the pop-up opens on");
+  for (const query of ["", "lantern"]) assert.equal(answerProblem({ options: m.projectSuggestions([{ id: "p-1", name: `Lantern & ${"\u{1F6A2}".repeat(60)}` }, { id: "p-2", name: " Lantern " }], query) }), null);
+});
+
+test("a search through the socket: Slack shows it, first list and typed, and each one leaves numbers in the log", async (t) => {
+  const lines = []; t.mock.method(console, "log", (line) => lines.push(String(line)));
+  const slack = fakeSlack();
+  const fetch = async (url, init) => (url.endsWith("views.open") ? { status: 200, json: async () => ({ ok: true }) } : slack.fetch(url, init));
+  await m.settings.updateSlack({ enabled: true, appToken: "xapp-1-A0EXAMPLE1-1-a", botToken: "xoxb-1-a", ownerUserId: "U0ALICE", defaultProjectId: "p-acme" });
+  // Starting as after a plugin reload: the first letters come before any pop-up was opened by this process.
+  const targets = async (publish) => { await new Promise((r) => setTimeout(r, 50)); publish({ targets: TARGETS, projects: PROJECTS }); };
+  const runtime = m.runSlack({ fetch, WebSocket: slack.FakeWebSocket, paseo: { targets, send: async () => {}, recordFailure: async () => {} } });
+  await runtime.reconcile();
+  const ws = await waitFor(() => slack.sockets[0]);
+  ws.message({ type: "hello" });
+  const menu = slackMenu();
+  let n = 0;
+  const ask = async (field, value, userId) => {
+    const id = `e-ask-${++n}`; const at = Date.now();
+    ws.message({ ...suggest(field, value, userId), envelope_id: id });
+    const ack = await waitFor(() => ws.sent.find((a) => a.envelope_id === id));
+    return menu.answer(ack.payload, Date.now() - at);
+  };
+  assert.deepEqual(await ask("target", "secret"), ["New agent"]);
+  assert.deepEqual(await ask("target", "lantern"), ["Lantern · Main", "New agent"]);
+  assert.deepEqual(await ask("target", ""), ["New agent", "Lantern · Main"]);
+  assert.deepEqual(await ask("project", "web 10"), ["web-10"]);
+  assert.equal(await ask("target", "lantern", "U0MALLORY"), "Nothing could be found.");
+  await settle();
+  const searches = lines.filter((l) => l.includes("Slack search"));
+  assert.equal(searches.length, 5);
+  assert.match(searches[1], /\(target\): owner yes, 7 typed, 1 rows, 2 options, answered in \d+ ms$/);
+  assert.match(searches[4], /owner NO, 7 typed, 1 rows, 0 options/);
+  assert.doesNotMatch(lines.join("\n"), /lantern|secret|web-10|MALLORY|ALICE/i, "never what was typed or found, or by whom");
+  ws.message({ envelope_id: "e-odd", type: "interactive", payload: { type: "something_new" } });
+  await settle();
+  assert.match(lines.at(-1), /nothing here answers a something_new event/);
+  runtime.stop();
+  await m.settings.updateSlack({ enabled: false, appToken: null, botToken: null, ownerUserId: null, defaultProjectId: null });
 });
 
 test("New agent is always one pick away", () => {
@@ -723,7 +782,6 @@ test("typing is answered in the ack from memory, for the owner only; an older lo
   await Promise.all(opening);
   const reply = app.handler(suggest("target", "harbor"));
   assert.deepEqual(reply.ack.options.map((o) => o.value), ["a-9", "new"]);
-  assert.equal(reply.after, undefined);
   assert.equal(reads, 2, "one read per modal, none per key");
   assert.deepEqual(app.handler(suggest("target", "harbor", "U0MALLORY")).ack, { options: [] });
 });
@@ -732,7 +790,7 @@ test("a modal left open across a plugin reload finds its list again, and only fo
   const app = fakeApp(owned);
   assert.deepEqual((await run(app.handler, suggest("target", "lantern", "U0MALLORY"))).ack, { options: [] });
   assert.deepEqual((await run(app.handler, suggest("target", "lantern", "U0MALLORY"))).ack, { options: [] });
-  await run(app.handler, suggest("target", "lan"));
+  assert.deepEqual((await run(app.handler, suggest("target", "lan"))).ack.options.map((o) => o.value), ["agent-1", "new"], "already the first letters");
   assert.deepEqual((await run(app.handler, suggest("target", "lant"))).ack.options.map((o) => o.value), ["agent-1", "new"]);
 });
 

@@ -1,5 +1,17 @@
 # Verification log — `send-to-paseo` plugin
 
+## 2026-12-23 — the Slack search showed nothing in a real pop-up
+
+2.9.0-rc.0 in real Slack: typing in "Send to" gave "Nothing could be found", without even New agent. Ruled out: a second
+connection (events are spread over all of them), the ack's shape (as in Slack's docs and Bolt), a missing options URL
+(Socket Mode has none), an option over a documented limit, and slowness: answers left in under a second. Left, and not
+proven: Slack refusing an option's `description` or `emoji`, which its example for external lists doesn't have.
+
+Fixed: only `text` and `value` are sent; lengths count escaped characters; no cut through an emoji; a pop-up older than
+a reload gets a real first answer; other keyboard layouts are tried only when nothing matched; every search is logged.
+The new strict stand-in refused the old answers and takes the new ones. `npm run verify`: 74 server checks, 109 node
+tests. Run read-only over a live Paseo's own lists: no answer refused by it. Not tested: real Slack, which decides.
+
 ## 2026-12-22 — Slack setup in one card
 
 `npm run verify`: 74 server checks, 107 node tests (61 in `server/slack.test.mjs`). New, all against a stand-in Slack:

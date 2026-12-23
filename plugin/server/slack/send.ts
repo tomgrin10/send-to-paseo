@@ -113,11 +113,14 @@ export function targetReader(readPaseo: () => Promise<PaseoTargets>, ask: CallPl
     return readFollowIndex(list.value, linked.status === "ok" ? linked.value : null) ?? last;
   };
   return async (publish) => {
-    const following = readFollowUp().catch(() => last);
+    let answered = false;
+    const following = readFollowUp().catch(() => last).finally(() => { answered = true; });
     const { workspaces, agents, projects } = await readPaseo();
-    publish({ targets: buildTargets(workspaces, agents, last), projects });
+    // Building the index holds up everything else for a moment: once, when Follow-up has already answered.
+    if (!answered) publish({ targets: buildTargets(workspaces, agents, last), projects });
+    const early = answered;
     const follow = await following;
-    if (follow === last) return;
+    if (!early && follow === last) return;
     last = follow;
     publish({ targets: buildTargets(workspaces, agents, follow), projects });
   };

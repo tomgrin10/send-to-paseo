@@ -17,7 +17,7 @@ import {
   BLOCK,
   type TargetOptions,
 } from "./views";
-import { EMPTY_TARGETS, targetSuggestions } from "./targets";
+import { EMPTY_TARGETS, targetSuggestions, type SlackOption } from "./targets";
 
 /**
  * What a Slack interaction does. Pure of I/O: everything it touches comes in through `deps`, so the tests drive it
@@ -158,8 +158,10 @@ export function createSlackApp(deps: SlackAppDeps): (envelope: SlackEnvelope) =>
       await sendAndReport({ ref, target: current.defaultTarget, projectId: newAgent ? current.defaultProjectId : null, instruction: "", replyMode: current.replyMode, permalink }, api, triggerId);
       return;
     }
+    const started = Date.now();
     const targets = await targetsInTime();
     await api.openView(triggerId, modal(ref, targets, current));
+    deps.log(`[send-to-paseo] Slack pop-up opened with ${targets.targets.rows.size} rows and ${targets.projects.length} projects in ${Date.now() - started} ms`);
   }
 
   async function onClaim(payload: Interaction): Promise<void> {
@@ -210,6 +212,35 @@ export function createSlackApp(deps: SlackAppDeps): (envelope: SlackEnvelope) =>
     );
   }
 
+  /**
+   * A typed search. Answered from memory at once; only a pop-up from before a plugin reload has to read first, inside
+   * the same budget as opening one. Slack shows nothing for a missing, late or refused answer, so each one leaves a line
+   * in the log: numbers only, never what was typed or found.
+   */
+  function onSearch(payload: Interaction, field: typeof BLOCK.project | typeof BLOCK.target): EnvelopeReply {
+    const started = Date.now();
+    const userId = str(payload.user?.id);
+    const query = typeof payload.value === "string" ? payload.value : "";
+    let line = "";
+    const answer = (): { options: SlackOption[] } => {
+      // Only the owner's pop-up gets answers.
+      const mine = knownOwner !== null && userId === knownOwner;
+      const found = !mine ? [] : field === BLOCK.project ? projectSuggestions(options.projects, query) : targetSuggestions(options.targets, query);
+      const rows = field === BLOCK.project ? options.projects.length : options.targets.rows.size;
+      line = `owner ${mine ? "yes" : "NO"}, ${query.length} typed, ${rows} rows, ${found.length} options`;
+      return { options: found };
+    };
+    const read = async () => {
+      const current = await readSettings();
+      if (current.ownerUserId === userId && loads === 0) await targetsInTime();
+      return answer();
+    };
+    return {
+      ack: knownOwner === null || (userId === knownOwner && loads === 0) ? read() : answer(),
+      after: async () => deps.log(`[send-to-paseo] Slack search (${field}): ${line}, answered in ${Date.now() - started} ms`),
+    };
+  }
+
   return (envelope) => {
     if (envelope.type !== "interactive") return undefined;
     const payload = (envelope.payload ?? {}) as Interaction;
@@ -220,14 +251,7 @@ export function createSlackApp(deps: SlackAppDeps): (envelope: SlackEnvelope) =>
       return { after: () => onClaim(payload) };
     }
     if (payload.type === "block_suggestion" && (payload.action_id === BLOCK.project || payload.action_id === BLOCK.target)) {
-      const userId = str(payload.user?.id);
-      const query = typeof payload.value === "string" ? payload.value : "";
-      // Only the owner's modal gets answers.
-      const mine = knownOwner !== null && userId === knownOwner;
-      const found = !mine ? [] : payload.action_id === BLOCK.project ? projectSuggestions(options.projects, query) : targetSuggestions(options.targets, query);
-      // A modal left open across a plugin reload: nothing in memory yet, so read it now for the next key.
-      const cold = knownOwner === null || (mine && loads === 0);
-      return { ack: { options: found }, ...(cold ? { after: async () => { if ((await readSettings()).ownerUserId === userId && loads === 0) await refresh(); } } : {}) };
+      return onSearch(payload, payload.action_id);
     }
     if (payload.type === "view_submission" && payload.view?.callback_id === SEND_VIEW_ID) {
       const submission = readSubmission(payload.view);
@@ -238,6 +262,7 @@ export function createSlackApp(deps: SlackAppDeps): (envelope: SlackEnvelope) =>
       // Close the modal now; the send (a new worktree can take a while) runs after the ack.
       return { ack: { response_action: "clear" }, after: () => onSubmit(payload) };
     }
+    deps.log(`[send-to-paseo] Slack: nothing here answers a ${String(payload.type).slice(0, 40)} event`);
     return undefined;
   };
 }
