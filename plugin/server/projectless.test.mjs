@@ -4,7 +4,18 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { build } from "esbuild";
 import { createRequire } from "node:module";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 const realRequire = createRequire(import.meta.url);
+
+// A Paseo home of its own, with the server id agent links need and an address nothing listens on: never the machine's Paseo.
+const home = mkdtempSync(join(tmpdir(), "stp-projectless-"));
+writeFileSync(join(home, "server-id"), "srv_fixture\n");
+writeFileSync(join(home, "config.json"), JSON.stringify({ daemon: { listen: "127.0.0.1:1" } }));
+process.env.PASEO_HOME = home;
+for (const name of ["PASEO_DAEMON_URL", "PASEO_LISTEN", "PASEO_HOST", "PASEO_PORT", "PASEO_PASSWORD"]) delete process.env[name];
+test.after(() => rmSync(home, { recursive: true, force: true }));
 
 const page = entries => ({ entries, pageInfo: { hasMore: false, nextCursor: null } });
 const agent = (id, workspaceId) => ({ id, workspaceId, title: "Main", labels: {}, archivedAt: null, status: "idle", provider: "fixture", model: null, updatedAt: "2026-12-01T10:00:00Z", createdAt: "2026-12-01T10:00:00Z" });
