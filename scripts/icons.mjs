@@ -5,6 +5,7 @@ import { createRequire } from "node:module";
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { SLACK_ICON_PX, clientModule, squareSvg } from "./slack-icon.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const { Resvg } = createRequire(join(root, "extension/package.json"))("@resvg/resvg-js");
@@ -26,3 +27,7 @@ for (const [file, px] of outputs) {
   writeFileSync(join(root, file), render(px));
   console.log(`${file} (${px} px)`);
 }
+// The icon people give their own Slack app: the file the setup links to, and the copy it draws.
+writeFileSync(join(root, "docs/media/slack-app-icon.png"), new Resvg(squareSvg(svg), { fitTo: { mode: "width", value: SLACK_ICON_PX } }).render().asPng());
+writeFileSync(join(root, "plugin/client/slack-app-icon.ts"), clientModule(svg));
+console.log(`docs/media/slack-app-icon.png (${SLACK_ICON_PX} px), plugin/client/slack-app-icon.ts`);

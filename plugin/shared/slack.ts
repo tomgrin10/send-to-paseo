@@ -475,3 +475,18 @@ export function pasteFailure(error: unknown): Omit<SlackTokenTrouble, "box"> {
     ? { problem: "That machine has an older version of this plugin.", fix: "Update Send to Paseo on that machine, then paste the token again.", retry: false }
     : { problem: "Couldn't reach Paseo.", fix: "Check the connection to this machine, then try again.", retry: true };
 }
+
+/**
+ * The plugin's icon at the size Slack takes (a square of 512 to 2000 px), for the person's own app. Slack only accepts
+ * it by hand, under Basic Information > Display Information: a manifest can't carry one. In the repo, not the package,
+ * so it's a plain address that works from any install.
+ */
+export const SLACK_ICON_URL = "https://raw.githubusercontent.com/tomgrin10/send-to-paseo/main/docs/media/slack-app-icon.png";
+
+/**
+ * Offered once there's an app to give it to: Create was pressed (`pressed`; only Slack sees it finish) or a token is
+ * here. Gone once the setup has been used, and while there's a token to replace.
+ */
+export function slackIconOffered(steps: ReturnType<typeof slackSetupSteps>, connection: Pick<SlackConnection, "token">, pressed: boolean): boolean {
+  return (pressed || steps.created) && !steps.used && connection.token === null;
+}

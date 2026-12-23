@@ -1,5 +1,13 @@
 # Verification log — `send-to-paseo` plugin
 
+## 2026-12-23 — an icon for the Slack app
+
+`npm run verify`: 74 server checks, 120 node tests. The two new ones cover when the step shows (once Create was pressed or a token is there), and the file: 1024 px,
+painted to the corner, made from the plugin's icon, accepted by Paseo's own check for drawn icons. Rendered before a
+token, after the first, connected and finished, on desktop and phone, dark and light. Slack's docs give the size (512 to
+2000 px) and the place (Basic Information, Display Information). Not tested: the upload in Slack, and the link before
+the file is on `main`.
+
 ## 2026-12-23 — the Slack card with a machine on an older plugin
 
 The new test fails without the defaults, and passes with them. `npm run verify`: 74 server checks, 118 node tests, one of

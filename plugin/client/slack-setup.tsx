@@ -1,11 +1,12 @@
 import type { PluginTheme } from "@getpaseo/plugin";
 import { useRpc } from "@getpaseo/plugin/client";
 import { copyText, useToast } from "@getpaseo/plugin/client/react-native";
-import { ExternalLink } from "@getpaseo/plugin/client/ui";
+import { ExternalLink, Icon } from "@getpaseo/plugin/client/ui";
 import React, { useRef, useState } from "react";
 import { ActivityIndicator, Pressable, Text, TextInput, View } from "react-native";
-import { BASE_NAME, pasteFailure, pasteSlackToken, slackCreateUrl, slackManifestText, slackSetupSteps, type SlackConfig, type SlackConnection, type SlackTokenBox } from "../shared/slack";
+import { BASE_NAME, pasteFailure, pasteSlackToken, slackCreateUrl, slackIconOffered, slackManifestText, slackSetupSteps, SLACK_ICON_URL, type SlackConfig, type SlackConnection, type SlackTokenBox } from "../shared/slack";
 import { appPages, explainSlackError, readToken } from "../shared/slack-setup/index.mjs";
+import { SLACK_APP_ICON } from "./slack-app-icon";
 import { tabular, tint } from "./theme";
 
 /**
@@ -54,6 +55,12 @@ function TextButton({ label, accessibilityLabel, onPress, styles, inRow = false 
   );
 }
 
+/**
+ * Notices a press on what's inside without taking part in it: a click on the web (a keyboard's too), a touch on a phone.
+ * If neither gets here, the icon waits for the first token.
+ */
+const passingPress = (seen: () => void) => ({ onClick: seen, onTouchEnd: seen }) as object;
+
 function Link({ href, label, styles }: { href: string; label: string; styles: Styles }) {
   return <ExternalLink href={href} accessibilityLabel={label}><Text style={{ ...styles.body, textDecorationLine: "underline" }}>{label}</Text></ExternalLink>;
 }
@@ -74,6 +81,7 @@ export function SlackSetup({ hostId, theme, compact, styles, config, connection,
   const send = useRpc(pasteSlackToken);
   const [name, setName] = useState<string | null>(null);
   const [showManifest, setShowManifest] = useState(false);
+  const [pressedCreate, setPressedCreate] = useState(false);
   const [boxes, setBoxes] = useState<Record<SlackTokenBox, BoxState>>({ app: EMPTY, bot: EMPTY });
   const [shown, setShown] = useState<Partial<Record<"create" | "tokens" | "use", boolean>>>({});
   const [replacing, setReplacing] = useState<SlackTokenBox | null>(null);
@@ -199,9 +207,12 @@ export function SlackSetup({ hostId, theme, compact, styles, config, connection,
           </View>
         </View>
         <View style={{ flexDirection: "row" }}>
-          <ExternalLink href={slackCreateUrl(owner)} accessibilityLabel="Create your Slack app">
-            <View style={styles.primary}><Text style={styles.primaryText}>Create your Slack app ↗</Text></View>
-          </ExternalLink>
+          {/* A real link, so it still works, or can be copied, where a script may not open a page. The press only passes by. */}
+          <View {...passingPress(() => setPressedCreate(true))}>
+            <ExternalLink href={slackCreateUrl(owner)} accessibilityLabel="Create your Slack app">
+              <View style={styles.primary}><Text style={styles.primaryText}>Create your Slack app ↗</Text></View>
+            </ExternalLink>
+          </View>
         </View>
         <Text style={styles.muted}>Slack opens with everything filled in. Pick your workspace, then press Next and Create.</Text>
         <TextButton label={showManifest ? "Hide the manifest" : "Copy the manifest instead"} onPress={() => setShowManifest(!showManifest)} styles={styles} />
@@ -214,13 +225,30 @@ export function SlackSetup({ hostId, theme, compact, styles, config, connection,
               label="Copy manifest"
               styles={styles}
               onPress={() => void copyText(slackManifestText(owner)).then(
-                () => toast.show("Manifest copied", { variant: "success" }),
+                () => { setPressedCreate(true); toast.show("Manifest copied", { variant: "success" }); },
                 () => toast.error("Copy is unavailable here; select the manifest text instead."),
               )}
             />
           </View>
         ) : null}
       </Step>
+      {/* Also there when the first step is opened again later. */}
+      {slackIconOffered(steps, connection, pressedCreate) || (steps.used && shown.create === true) ? (
+        <View style={{ flexDirection: "row", gap: 12, paddingLeft: 32 }}>
+          {/* Rounded as Slack will show it; the file itself is square. */}
+          <View style={{ width: 44, height: 44, borderRadius: 10, overflow: "hidden" }}>
+            <Icon icon={SLACK_APP_ICON} size={44} color={c.foreground} />
+          </View>
+          <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
+            <Text style={styles.body}>Give it an icon (optional)</Text>
+            <Text style={styles.muted}>Open the icon and save it. Then add it in Slack, on Basic Information under Display Information.</Text>
+            <View style={[styles.row, { flexWrap: "wrap", columnGap: 16 }]}>
+              <Link href={SLACK_ICON_URL} label="Open the icon" styles={styles} />
+              <Link href={pages.appLevelTokens} label={config.appId === null ? "Your Slack apps" : "Open Basic Information"} styles={styles} />
+            </View>
+          </View>
+        </View>
+      ) : null}
       <Step n={2} title={lost === null ? "Paste its two tokens" : "Paste a new token"} {...step("tokens", steps.tokens, true)}>
         <View style={{ gap: 14 }}>
           {lost === "bot" ? null : box("app")}

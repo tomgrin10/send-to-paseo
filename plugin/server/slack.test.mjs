@@ -31,6 +31,7 @@ const m = await load(`
   export { summaryAttention } from "./shared/summary.ts";
   export * from "./shared/slack.ts";
   export { SLACK_LIMITS, appPages, readToken } from "./shared/slack-setup/index.mjs";
+  export { SLACK_APP_ICON } from "./client/slack-app-icon.ts";
   export { pasteToken } from "./server/slack/setup.ts";
   export { settings } from "./server/settings.ts";
 `);
@@ -1213,6 +1214,35 @@ test("a paste that never got an answer: an older plugin there says to update it,
     assert.equal(lost.retry, true);
     assert.doesNotMatch(lost.fix, /Update/);
   }
+});
+
+test("the icon step: optional, from when there's an app to give it to until the setup is used, never beside a lost token", () => {
+  const at = (created, tokens, used, { token = null, pressed = false } = {}) => m.slackIconOffered({ created, tokens, used }, { token }, pressed);
+  assert.equal(at(false, false, false), false, "no app yet: the first look stays short");
+  assert.equal(at(false, false, false, { pressed: true }), true, "right after Create was pressed");
+  assert.equal(at(true, false, false), true);
+  assert.equal(at(true, true, false), true);
+  assert.equal(at(true, true, true), false, "finished: no nagging");
+  assert.equal(at(true, false, false, { token: "bot" }), false, "a token to replace comes first");
+});
+
+test("the Slack icon: the size Slack takes, square to the corners, the plugin's own picture, and the link opens it", async () => {
+  const { squareSvg, clientModule, SLACK_ICON_PX } = await import("../../scripts/slack-icon.mjs");
+  const { inflateSync } = await import("node:zlib");
+  const { findSvgIconProblem } = await import("@getpaseo/plugin");
+  const png = await readFile("../docs/media/slack-app-icon.png");
+  const [width, height, depth, color] = [png.readUInt32BE(16), png.readUInt32BE(20), png[24], png[25]];
+  assert.deepEqual([width, height], [SLACK_ICON_PX, SLACK_ICON_PX]);
+  assert.ok(width >= 512 && width <= 2000);
+  assert.deepEqual([depth, color], [8, 6], "RGBA");
+  const data = [];
+  for (let at = 8; at < png.length; at += 12 + png.readUInt32BE(at)) if (png.toString("latin1", at + 4, at + 8) === "IDAT") data.push(png.subarray(at + 8, at + 8 + png.readUInt32BE(at)));
+  assert.equal(inflateSync(Buffer.concat(data))[4], 255, "the corner is painted: Slack does the rounding");
+  const svg = await readFile("assets/icon.svg", "utf8");
+  assert.equal(await readFile("client/slack-app-icon.ts", "utf8"), clientModule(svg), "run npm run icons in extension/");
+  assert.doesNotMatch(squareSvg(svg), / rx=/);
+  assert.equal(findSvgIconProblem(m.SLACK_APP_ICON.svg), null);
+  assert.equal(m.SLACK_ICON_URL, "https://raw.githubusercontent.com/tomgrin10/send-to-paseo/main/docs/media/slack-app-icon.png");
 });
 
 test("the create link carries the whole manifest with the owner's name, and nothing else", () => {
