@@ -1,5 +1,13 @@
 # Verification log — `send-to-paseo` plugin
 
+## 2026-12-23 — git and gh on Windows
+
+Tests first: six of the seven new tests in `server/deps.test.mjs` failed on main, then passed. `npm run verify`: 74
+server checks, 116 node tests. They cover the `.exe` on PATH, scripts of the same name, the usual install folders, a
+path set by hand, `;` in `SEND_TO_PASEO_BIN_DIRS`, macOS and Linux as before, and the install advice per platform. The
+last one finds and runs this machine's own git; CI's `windows` job runs the file on Windows. Not tested: the plugin
+inside Paseo on Windows.
+
 ## 2026-12-23 — the Slack search showed nothing in a real pop-up
 
 2.9.0-rc.0 in real Slack: typing in "Send to" gave "Nothing could be found", without even New agent. Ruled out: a second

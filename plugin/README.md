@@ -151,6 +151,10 @@ sudo apt install gh          # optional; see cli.github.com for other distros
 # Fedora / RHEL
 sudo dnf install git
 sudo dnf install gh          # optional
+
+# Windows
+winget install --id Git.Git
+winget install --id GitHub.cli   # optional
 ```
 
 Then, if you installed `gh`:
@@ -178,10 +182,14 @@ not rely on that. Every lookup searches, in order:
 2. every directory on the subprocess's `PATH`;
 3. a short list of well-known install locations — `/opt/homebrew/bin`,
    `/usr/local/bin`, `/usr/bin`, `/bin`, `/opt/local/bin`, `~/.local/bin`,
-   `/home/linuxbrew/.linuxbrew/bin`, `/snap/bin`, `/usr/local/git/bin`.
+   `/home/linuxbrew/.linuxbrew/bin`, `/snap/bin`, `/usr/local/git/bin`. On Windows: the Git, GitHub CLI and Tailscale
+   folders in Program Files, Git's per-user folder, Scoop and Chocolatey.
 
-Set `SEND_TO_PASEO_BIN_DIRS` to replace step 3 with your own colon-separated
-list if your tools live somewhere else entirely.
+On Windows it looks for the `.exe` (or `.com`). A `.cmd` or `.bat` wrapper doesn't count, because it can only run
+through a shell.
+
+Set `SEND_TO_PASEO_BIN_DIRS` to replace step 3 with your own list, separated like
+`PATH` (`:`, or `;` on Windows), if your tools live somewhere else entirely.
 
 Nothing is ever spawned through a shell. `gh` is a shell *function* in some
 people's `zsh`, so the plugin resolves the executable itself and calls it with an
@@ -408,7 +416,7 @@ Two precedence rules worth stating outright:
 | `SEND_TO_PASEO_DAEMON_PASSWORD` | Password for a daemon that requires one. Checked before `PASEO_PASSWORD`, the VM secret file and `daemonPassword` in settings.json. See [A daemon that requires a password](#a-daemon-that-requires-a-password). |
 | `SEND_TO_PASEO_GH_PATH` | Absolute path to the `gh` binary, if it is somewhere unusual. Checked before `PATH`. |
 | `SEND_TO_PASEO_GIT_PATH` | Same for `git`. |
-| `SEND_TO_PASEO_BIN_DIRS` | Colon-separated directories that **replace** the built-in well-known-location list (see [Requirements](#where-the-plugin-looks-for-them)). Set it to a nonexistent path to switch the probe off entirely, which is how `check-deps.mjs` simulates a machine with nothing installed. |
+| `SEND_TO_PASEO_BIN_DIRS` | Directories, separated like `PATH` (`:`, or `;` on Windows), that **replace** the built-in well-known-location list (see [Requirements](#where-the-plugin-looks-for-them)). Set it to a nonexistent path to switch the probe off entirely, which is how `check-deps.mjs` simulates a machine with nothing installed. |
 | `PASEO_HOME`, `PASEO_DAEMON_URL`, `PASEO_PASSWORD` | Standard Paseo variables; all three are honoured. |
 
 The plugin subprocess inherits the daemon's environment, so `SEND_TO_PASEO_DRY_RUN`
@@ -443,7 +451,7 @@ Keyed on the text you will actually see — in the extension's popover, on the
 | Target picker reads `… (github.com unreachable)` | No route to github.com from the daemon machine. | Check the network or the proxy, then reopen the popover |
 | No PR title anywhere, everything ranks as "same project" | Any of the above. | Check the **Requirements** card in the Paseo surface |
 | A workspace on a **merged** stack branch still ranks as "same project" | Either the merged PR fell outside the 200 most recent merged/closed PRs (the log says so), or the branch is already contained in trunk — a true merge commit — and the trunk guard declined it. See "Merged and closed branches" below. | Nothing to fix; pick the workspace manually. The create option is still correct |
-| `git was not found on this machine, and Paseo needs it to check a pull request out into a worktree.` | Genuinely fatal for the create path. | `xcode-select --install`, or `sudo apt install git` |
+| `git was not found on this machine, and Paseo needs it to check a pull request out into a worktree.` | Genuinely fatal for the create path. | `xcode-select --install`, `sudo apt install git`, or `winget install --id Git.Git` |
 | `Pull request acmegizmos/gizmo-poc#942 does not exist on GitHub.` | `gh` read the repository fine and there is no such PR. This is the one `gh` answer that is an error rather than a degradation. | Check the number |
 | `acmegizmos/gizmo-poc is not a project in Paseo.` | Paseo has no project for this repository. | `paseo project add /path/to/repo` |
 | `The Paseo daemon is not reachable from the plugin.` | The plugin is up but the daemon socket is not answering. | Start Paseo, or `paseo daemon start` |
