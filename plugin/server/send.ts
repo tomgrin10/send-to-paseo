@@ -34,7 +34,7 @@ import { lookupPrOwner, registeredAgent } from "./follow-up";
 import {
   agentDisplayTitle,
   agentProvider,
-  listProjectAgents,
+  listWorkspaceAgents,
   selectMainAgent,
   type ListedAgent,
 } from "./main-agent";
@@ -242,10 +242,11 @@ export async function handleSend(request: SendRequest): Promise<SendResponse> {
      * same directory.
      */
     let handle: PaseoWorkspaceHandle | null = null;
+    let existing: PaseoWorkspace | null = null;
 
     if (request.target.kind === "existing") {
       const wanted = request.target.workspaceId;
-      const workspaces = await listProjectWorkspaces(paseo, project.projectId);
+      const workspaces = await listProjectWorkspaces(paseo, project.projectId, wanted);
       const workspace = workspaces.find((entry) => entry.id === wanted);
       if (workspace === undefined) {
         throw new BridgeError(
@@ -254,6 +255,7 @@ export async function handleSend(request: SendRequest): Promise<SendResponse> {
           "Reopen the popover to refresh the workspace list.",
         );
       }
+      existing = workspace;
       workspaceId = workspace.id;
       workspaceLabel = labelOf(workspace);
       branch =
@@ -308,10 +310,10 @@ export async function handleSend(request: SendRequest): Promise<SendResponse> {
     });
 
     let mainAgent: ListedAgent | null = null;
-    if (agentDispatch === "main" && request.target.kind === "existing") {
+    if (agentDispatch === "main" && existing !== null) {
       try {
         const [agents, owner] = await Promise.all([
-          listProjectAgents(paseo, project.projectId),
+          listWorkspaceAgents(paseo, existing),
           request.followUpAgentId ? lookupPrOwner(ref.owner, ref.repo, ref.number) : Promise.resolve(null),
         ]);
         const registered = request.followUpAgentId ? registeredAgent(agents, owner, workspaceId) : null;

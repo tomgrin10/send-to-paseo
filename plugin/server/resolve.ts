@@ -37,6 +37,7 @@ import { settings } from "./settings";
 import {
   agentDisplayTitle,
   listProjectAgents,
+  listWorkspaceAgents,
   selectMainAgent,
   type ListedAgent,
 } from "./main-agent";
@@ -75,7 +76,7 @@ function sameRepo(a: { owner: string; repo: string }, b: { owner: string; repo: 
 export async function resolveProject(
   paseo: PaseoApi,
   ref: Pick<PrRef, "owner" | "repo">,
-  preferredProjectId?: string,
+  preferredProjectId?: string | null,
 ): Promise<ProjectPayload> {
   const { projects } = await paseo.projects.list();
   const wanted = remoteProjectId(ref.owner, ref.repo).toLowerCase();
@@ -162,15 +163,22 @@ async function workspaceAgents(
   }
 }
 
-/** Workspaces of one project, freshest first, excluding ones being archived. */
+/**
+ * The workspaces a pull request can go to: its project's, and `looseId` when that one has no project (Paseo 0.22). Never
+ * one that's being archived, and never a workspace of another project.
+ */
+export function offeredWorkspaces<W extends { id: string; projectId: string | null; archivingAt: string | null }>(all: readonly W[], projectId: string, looseId: string | undefined): W[] {
+  return all.filter((workspace) => workspace.archivingAt === null && (workspace.projectId === projectId || (workspace.projectId === null && workspace.id === looseId)));
+}
+
+/** Workspaces a pull request of one project can go to, freshest first (`offeredWorkspaces`). */
 export async function listProjectWorkspaces(
   paseo: PaseoApi,
   projectId: string,
+  looseId?: string,
 ): Promise<PaseoWorkspace[]> {
   const { entries } = await paseo.workspaces.list();
-  return entries.filter(
-    (workspace) => workspace.projectId === projectId && workspace.archivingAt === null,
-  );
+  return offeredWorkspaces(entries, projectId, looseId);
 }
 
 /**
@@ -1000,10 +1008,13 @@ export async function handleResolve(request: ResolveRequest): Promise<ResolveRes
     // PR lookup degrades instead of failing when `gh` is unavailable: Paseo's
     // forge checkout still supports the create path.
     const { pr, outage } = prLookup;
-    const projectWorkspaces = allWorkspaces.entries.filter(
-      (workspace) => workspace.projectId === project.projectId && workspace.archivingAt === null,
-    );
-    const agentsPromise = listProjectAgents(paseo, project.projectId).catch((error) => {
+    // The workspace Follow-up tracks this pull request in may have no project; the list would miss it.
+    const projectWorkspaces = offeredWorkspaces(allWorkspaces.entries, project.projectId, owner?.workspaceId);
+    const loose = projectWorkspaces.filter((workspace) => workspace.projectId === null);
+    const agentsPromise = Promise.all([
+      listProjectAgents(paseo, project.projectId),
+      ...loose.map((workspace) => listWorkspaceAgents(paseo, workspace)),
+    ]).then((lists) => lists.flat()).catch((error) => {
       console.error("[send-to-paseo] could not list agents", String(error));
       return [] as ListedAgent[];
     });

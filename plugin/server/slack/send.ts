@@ -7,7 +7,7 @@ import { sendToExisting } from "../send-message";
 import { profileProviderId, resolveDefaultMode, resolveDefaultProvider, resolveSelectedProfile } from "../resolve";
 import { settings } from "../settings";
 import type { SlackSendInput } from "./app";
-import { agentDisplayTitle, isRoot, listLiveAgents, listProjectAgents, selectMainAgent, type ListedAgent } from "../main-agent";
+import { agentDisplayTitle, isRoot, listLiveAgents, listWorkspaceAgents, selectMainAgent, type ListedAgent } from "../main-agent";
 import { pluginCaller, type CallPlugin } from "../call-plugin/index";
 import { sortProjects, type ProjectOption, type TargetOptions } from "./views";
 import { WORKSPACE_TARGET, buildTargets, readFollowIndex, type FollowIndex, type TargetWorkspace } from "./targets";
@@ -175,7 +175,7 @@ export async function workspaceTarget(paseo: PaseoApi, workspaceId: string): Pro
   const handle = paseo.workspaces.ref(workspaceId);
   const workspace = await handle.refresh().catch(() => null);
   if (workspace === null || workspace.archivingAt) throw new Error("That workspace is archived or gone. Pick another one.");
-  const agents = await listProjectAgents(paseo, workspace.projectId);
+  const agents = await listWorkspaceAgents(paseo, workspace);
   return { workspace, handle, agentId: selectMainAgent(agents, workspaceId)?.id ?? null };
 }
 

@@ -88,6 +88,12 @@ export function listProjectAgents(
   return listLiveAgents(paseo, { projectKeys: [projectId] });
 }
 
+/** The agents to look through for one workspace: its project's, or, when it has no project, its own. */
+export async function listWorkspaceAgents(paseo: PaseoApi, workspace: { id: string; projectId: string | null }): Promise<ListedAgent[]> {
+  if (workspace.projectId !== null) return listProjectAgents(paseo, workspace.projectId);
+  return (await listLiveAgents(paseo)).filter((agent) => agent.workspaceId === workspace.id);
+}
+
 /** Every agent that isn't archived, newest first. Most are subagents, so one page holds only a few root agents. */
 export async function listLiveAgents(
   paseo: PaseoApi,
