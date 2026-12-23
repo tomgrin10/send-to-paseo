@@ -1203,6 +1203,18 @@ test("a machine with an older plugin: fields it doesn't send mean nothing to rep
   assert.equal(m.slackSetupOpen({ ...old.config, botTokenPreview: null }, old.connection, false), true, "no tokens: nothing else to show");
 });
 
+test("a paste that never got an answer: an older plugin there says to update it, a lost connection says to try again", () => {
+  const missing = m.pasteFailure(new Error("Request failed: Plugin send-to-paseo does not contribute RPC send-to-paseo.slack.paste requestType=plugin.rpc.invoke.request code=handler_error"));
+  assert.match(missing.fix, /Update Send to Paseo on that machine/);
+  assert.equal(missing.retry, false, "trying again can't help, so the box is emptied");
+  for (const error of [new Error("WebSocket closed"), new Error("Request timed out"), new Error("Plugin is not available: send-to-paseo"), "gone", null]) {
+    const lost = m.pasteFailure(error);
+    assert.equal(lost.problem, "Couldn't reach Paseo.", String(error));
+    assert.equal(lost.retry, true);
+    assert.doesNotMatch(lost.fix, /Update/);
+  }
+});
+
 test("the create link carries the whole manifest with the owner's name, and nothing else", () => {
   const url = new URL(m.slackCreateUrl("alice"));
   assert.equal(url.origin + url.pathname, "https://api.slack.com/apps");

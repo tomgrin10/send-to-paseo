@@ -464,3 +464,14 @@ export function slackSetupOpen(
   if (config.appTokenPreview === null || config.botTokenPreview === null || connection.token !== null) return true;
   return chosen ?? (connection.popupError !== null || (config.ownerUserId === null && config.pendingClaim === null));
 }
+
+/**
+ * Why a paste got no answer. Paseo says "Plugin <id> does not contribute RPC <name>" when that machine's plugin is older
+ * than `send-to-paseo.slack.paste`; anything else is a connection that may come back, so the box keeps the text.
+ */
+export function pasteFailure(error: unknown): Omit<SlackTokenTrouble, "box"> {
+  const message = error instanceof Error ? error.message : String(error);
+  return /does not contribute RPC/i.test(message)
+    ? { problem: "That machine has an older version of this plugin.", fix: "Update Send to Paseo on that machine, then paste the token again.", retry: false }
+    : { problem: "Couldn't reach Paseo.", fix: "Check the connection to this machine, then try again.", retry: true };
+}
