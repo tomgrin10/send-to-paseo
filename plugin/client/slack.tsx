@@ -9,6 +9,7 @@ import {
   REPLY_MODE_LABELS,
   completeSlack,
   getSlack,
+  slackAppHeld,
   slackAppNames,
   slackSetupOpen,
   updateSlack,
@@ -121,6 +122,9 @@ export function SlackSection<S extends Styles>({ hostId, theme, compact, styles,
   const { config, connection, projects, agents, via } = completeSlack(data);
   const there = menuThere(via);
   const hasTokens = config.appTokenPreview !== null && config.botTokenPreview !== null;
+  // While Slack for Paseo has the app, the switch is off, so one press asks for it back.
+  const held = slackAppHeld(config, connection);
+  const on = config.enabled && !held;
   const setupOpen = slackSetupOpen(config, connection, showSetup, via);
   const project = projects.find((entry) => entry.id === config.defaultProjectId) ?? null;
   const newLabel = project === null ? "New agent (choose a project)" : `New agent in ${project.name}`;
@@ -139,11 +143,11 @@ export function SlackSection<S extends Styles>({ hostId, theme, compact, styles,
 
   const ownSwitch = (label: string) => (
     <Switch
-      value={config.enabled}
+      value={on}
       onValueChange={(enabled) => save.mutate({ enabled })}
       disabled={save.isPending}
       trackColor={{ false: c.surface2, true: c.accent }}
-      thumbColor={config.enabled ? c.accentForeground : c.foregroundMuted}
+      thumbColor={on ? c.accentForeground : c.foregroundMuted}
       {...webThumb(c.accentForeground)}
       accessibilityLabel={label}
     />
@@ -169,9 +173,9 @@ export function SlackSection<S extends Styles>({ hostId, theme, compact, styles,
       {!there || !hasTokens ? null : (
         <View testID="slack-own-app" style={{ ...styles.row, borderTopWidth: 1, borderTopColor: c.border, paddingTop: 10 }}>
           <View style={{ flex: 1, gap: 4 }}>
-            <Text style={styles.body}>Your other Slack app, {slackAppNames(config.appName).appName}</Text>
+            <Text style={styles.body}>{held ? "The Slack app you made here" : "Your other Slack app"}, {slackAppNames(config.appName).appName}</Text>
             <Text style={styles.muted}>
-              {config.enabled
+              {held ? connection.detail : on
                 ? `${connection.token !== null ? "Not connected: one token needs replacing" : connectionText(connection, true, config.teamName)}. Until you delete it, Slack shows Send to Paseo twice in the menu. Once the new one has worked for you, turn this off and delete the app in Slack.`
                 : "Off. You can delete it in Slack, or turn it on again here."}
             </Text>
@@ -184,9 +188,9 @@ export function SlackSection<S extends Styles>({ hostId, theme, compact, styles,
       )}
       {!hasTokens || there ? null : (
         <View style={[styles.row, { gap: 8 }]}>
-          {dot(connectionTone(connection, config.enabled, theme))}
+          {dot(connectionTone(connection, config.enabled || held, theme))}
           <Text style={{ ...styles.body, flex: 1, color: config.enabled && connection.state === "error" ? c.statusDanger : c.foreground }}>
-            {connection.token !== null && config.enabled ? "Not connected: one token needs replacing" : connectionText(connection, config.enabled, config.teamName)}
+            {connection.token !== null && config.enabled ? "Not connected: one token needs replacing" : connectionText(connection, config.enabled || held, config.teamName)}
           </Text>
           {connection.token !== null ? null : (
             <Pressable accessibilityRole="button" aria-expanded={setupOpen} onPress={() => setShowSetup(!setupOpen)} hitSlop={8}>

@@ -23,7 +23,7 @@ const m = await load(`
   export * from "./server/slack/index.ts";
   export * from "./server/slack/socket.ts";
   export * from "./server/slack/targets.ts";
-  export { composeSlackPrompt, completeSlack, slackSetupOpen } from "./shared/slack.ts";
+  export { composeSlackPrompt, completeSlack, slackAppHeld, slackSetupOpen } from "./shared/slack.ts";
   export * from "./shared/slack-plugin.ts";
   export { LineOwner } from "./server/line-owner/index.ts";
   export { senderName } from "./server/slack/send.ts";
@@ -212,6 +212,16 @@ test("the app is Slack for Paseo's: no connection; taken while connected: no ack
   await r.runtime.takeBack(async () => false); await r.runtime.reconcile();
   await waitFor(() => r.sockets.length === 2);
   assert.deepEqual(await r.theirs.read(APP), { state: "settled", owner: "send-to-paseo" });
+});
+
+test("turned off here while Slack for Paseo has the app: it says so, so nobody is told to delete an app in use", async (t) => {
+  const r = await own(t), saved = { appTokenPreview: "xapp-…", botTokenPreview: "xoxb-…" }, held = () => m.slackAppHeld(saved, r.runtime.connection());
+  await m.settings.updateSlack({ enabled: false });
+  await r.theirs.claim(APP); await r.runtime.reconcile();
+  assert.equal(r.runtime.connection().detail, m.HELD_ELSEWHERE); assert.equal(held(), true); assert.equal(r.opens.length, 0);
+  assert.equal(m.slackAppHeld({ ...saved, appTokenPreview: null }, r.runtime.connection()), false, "a missing token is something else");
+  await r.runtime.takeBack(async () => false); await r.runtime.reconcile();
+  assert.deepEqual([r.runtime.connection().state, r.runtime.connection().detail, held()], ["off", null, false]);
 });
 
 test("a record that can't be read: no connection, and it says why", async (t) => {

@@ -411,7 +411,8 @@ One failure mode that has already cost time elsewhere in this codebase's lineage
    connection, so two plugins on one app lose events to each other. `server/line-owner/` (copied from the Slack plugin, a
    change goes there first) reads who has the app before every connect and every ack; no record means it's ours, as before,
    and none is written. A record that can't be read: no connection, no ack. Turning the switch on takes the app back only
-   when Slack for Paseo isn't there or says it doesn't use it.
+   when Slack for Paseo isn't there or says it doesn't use it. Until then the switch shows off, also when it was turned off
+   here before, and the card never says to delete that app (`slackAppHeld`).
 
 There are no `setInterval`s in the plugin server, and there must not be: the rate-limit window
 is pruned lazily on each request precisely because a live timer in this subprocess is what hangs
@@ -522,7 +523,7 @@ the mock bridge.
 
 ```sh
 cd plugin
-npm run verify                           # typecheck + 74 server checks + 140 node tests (host-client, settings, deps, main-agent, follow-up, send-message, projectless, daemon-connection, daemon-endpoint, attention, slack, slack-plugin) + 10 agent-tools/chat + 1 native-tools; never touches ~/.config/gh
+npm run verify                           # typecheck + 74 server checks + 141 node tests (host-client, settings, deps, main-agent, follow-up, send-message, projectless, daemon-connection, daemon-endpoint, attention, slack, slack-plugin) + 10 agent-tools/chat + 1 native-tools; never touches ~/.config/gh
 paseo plugin reload send-to-paseo && paseo plugin ls   # needs PASEO_PASSWORD on an authed daemon
 paseo plugin logs send-to-paseo          # expect the three dependency self-check lines, no stack traces
 time paseo plugin reload send-to-paseo   # must finish in seconds, twice — proves no reload hang

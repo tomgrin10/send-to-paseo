@@ -7,7 +7,7 @@ import { explainSlackError, readToken } from "../../shared/slack-setup/index.mjs
 import { SlackApiError, slackApi, type SlackApi } from "./api";
 import { createSlackApp, type SlackAppDeps } from "./app";
 import { recordFailedSlackSend, sendSlackToPaseo, slackTargets } from "./send";
-import { SlackSocket, type SlackSocketState, type SlackWebSocketCtor } from "./socket";
+import { HELD_ELSEWHERE, SlackSocket, type SlackSocketState, type SlackWebSocketCtor } from "./socket";
 
 /**
  * The Slack shortcut's lifecycle inside the plugin server. It runs only while Slack is on and both tokens are set,
@@ -92,6 +92,12 @@ export function runSlack(options: SlackRuntimeOptions = {}): SlackRuntime {
   const appId = async () => { const { slack } = await settings.read(); return slack.appToken === null ? null : readToken(slack.appToken).appId; };
   // Read each time: tests move PASEO_HOME, and the record changes under us by design.
   const owner = () => new LineOwner({ directory: join(process.env.PASEO_HOME ?? join(homedir(), ".paseo"), "plugin-data", "slack-line"), me: "send-to-paseo" });
+  /** Slack for Paseo has this app: said also while the switch is off, so nobody is told to delete an app in use. Only reads. */
+  const held = async () => {
+    const id = await appId();
+    const o = id === null ? null : await owner().read(id).catch(() => null);
+    return o !== null && o.state !== "none" && o.owner !== "send-to-paseo";
+  };
   const may = async () => { const id = await appId(); return id === null || (await owner().mayConnect(id, true)).may; };
 
   const app = createSlackApp({
@@ -124,6 +130,7 @@ export function runSlack(options: SlackRuntimeOptions = {}): SlackRuntime {
   return {
     async reconcile() {
       if (stopped) return;
+      const elsewhere = await held();
       const { slack } = await settings.read();
       if (slack.botToken !== botToken) clearBotTrouble();
       botToken = slack.botToken;
@@ -132,7 +139,8 @@ export function runSlack(options: SlackRuntimeOptions = {}): SlackRuntime {
         return;
       }
       if (!slack.enabled) {
-        if (socket.state.state !== "off" || socket.state.detail !== null) socket.stop(null);
+        const detail = elsewhere ? HELD_ELSEWHERE : null;
+        if (socket.state.state !== "off" || socket.state.detail !== detail) socket.stop(detail);
         return;
       }
       if (slack.appToken === null || slack.botToken === null) {
