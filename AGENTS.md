@@ -403,7 +403,9 @@ One failure mode that has already cost time elsewhere in this codebase's lineage
    `createSlackApp`, pop-ups go out through `slack.view`. It passes on only its own person's payloads, so that person is the
    owner there; a payload from anyone else does nothing. It waits 2.2 s, so the answer goes back at once and the work runs
    after it. A submitted pop-up is saved in `plugin-data/send-to-paseo/slack-pending/` (0600) before the answer that closes
-   it: after a restart one that hadn't begun is sent, one that had is recorded as failed and never sent twice. Without that
+   it: after a restart one that hadn't begun is sent, one that had is recorded as failed and never sent twice, and one older
+   than 15 minutes is only recorded. That plugin tells the person to press again when an answer was late, so one pop-up (its
+   `view.id`), and one message without a form, is sent once. Without that
    plugin: one offer nobody takes, no file, no further call. "Couldn't ask" is `unknown`, never "not there". An app of this
    plugin's own stays connected until the person turns it off, because its menu entry stays in Slack until the app is
    deleted there. `plugin/server/slack-plugin.test.mjs`.
@@ -411,8 +413,10 @@ One failure mode that has already cost time elsewhere in this codebase's lineage
    connection, so two plugins on one app lose events to each other. `server/line-owner/` (copied from the Slack plugin, a
    change goes there first) reads who has the app before every connect and every ack; no record means it's ours, as before,
    and none is written. A record that can't be read: no connection, no ack. Turning the switch on takes the app back only
-   when Slack for Paseo isn't there or says it doesn't use it. Until then the switch shows off, also when it was turned off
-   here before, and the card never says to delete that app (`slackAppHeld`).
+   when Slack for Paseo isn't there (asked twice, as it may be reloading) or says it doesn't use it. Until then the switch
+   shows off, also when it was turned off here before, and the card never says to delete that app (`slackAppHeld`, also when
+   the record can't be read). Off is saved too once the app is that plugin's for good: 2.10.0 doesn't read the record. The
+   check before an ack takes a moment, so a `disconnect` waits for the events before it.
 
 There are no `setInterval`s in the plugin server, and there must not be: the rate-limit window
 is pruned lazily on each request precisely because a live timer in this subprocess is what hangs
@@ -523,7 +527,7 @@ the mock bridge.
 
 ```sh
 cd plugin
-npm run verify                           # typecheck + 74 server checks + 141 node tests (host-client, settings, deps, main-agent, follow-up, send-message, projectless, daemon-connection, daemon-endpoint, attention, slack, slack-plugin) + 10 agent-tools/chat + 1 native-tools; never touches ~/.config/gh
+npm run verify                           # typecheck + 74 server checks + 151 node tests (host-client, settings, deps, main-agent, follow-up, send-message, projectless, daemon-connection, daemon-endpoint, attention, slack, slack-plugin) + 10 agent-tools/chat + 1 native-tools; never touches ~/.config/gh
 paseo plugin reload send-to-paseo && paseo plugin ls   # needs PASEO_PASSWORD on an authed daemon
 paseo plugin logs send-to-paseo          # expect the three dependency self-check lines, no stack traces
 time paseo plugin reload send-to-paseo   # must finish in seconds, twice — proves no reload hang

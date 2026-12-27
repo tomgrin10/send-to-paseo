@@ -272,10 +272,11 @@ export default function contribute(server: PluginServerContext) {
     if (answerClaim !== undefined && !(await settings.answerSlackClaim(answerClaim.userId, answerClaim.allow))) {
       throw new Error("That request is no longer waiting: it was answered, it lapsed, or someone already owns the shortcut.");
     }
-    const next = await settings.updateSlack(patch);
-    // "Couldn't ask" counts as in use: two connections to one app lose messages.
-    if (enabled === true) await slack.takeBack(async () => { const { via, status } = await menu.status(); return via === "unknown" || (status !== null && status.app === readToken(next.slack.appToken ?? "").appId); });
+    await settings.updateSlack(patch);
+    if (enabled === true) await slack.takeBack((app) => menu.uses(app));
     await slack.reconcile();
+    // Read again: an app Slack for Paseo still uses is saved as off.
+    const next = await settings.read();
     const suggested = next.slack.appName === null ? appNameFromGitUser(await readGitUserName()) : null;
     return { config: slackConfig(next.slack, suggested), connection: slack.connection() };
   });
