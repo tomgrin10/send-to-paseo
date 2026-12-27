@@ -170,6 +170,26 @@ test("a pop-up that couldn't be saved can be pressed again", async (t) => {
   await r.menu.handle(submit(view)); await waitFor(() => r.sends.length === 1);
 });
 
+test("a pop-up whose send failed can be pressed again, also while the failure is still being shown; one still being sent can't", async (t) => {
+  const sent = []; let fail; const first = new Promise((_, no) => { fail = no; });
+  const r = rig(t, { send: async (i) => { sent.push(i); if (sent.length === 1) await first; } }), view = { ...(await opened(r)), id: "V0EXAMPLE" };
+  await r.menu.handle(submit(view)); await waitFor(() => sent.length === 1);
+  await r.menu.handle(submit(view)); await new Promise((done) => setTimeout(done, 20)); assert.equal(sent.length, 1);
+  r.answers["slack.view"] = () => new Promise(() => {}); // Slack doesn't answer the pop-up that says so
+  fail(new Error("That agent is archived or gone.")); await waitFor(async () => r.failures.length === 1 && (await r.left()).length === 0);
+  r.answers["slack.view"] = () => ({ ok: true, permalink: null });
+  await r.menu.handle(submit(view)); await waitFor(() => sent.length === 2);
+  await waitFor(async () => (await r.left()).length === 0);
+  await r.menu.handle(submit(view)); await new Promise((done) => setTimeout(done, 20)); assert.equal(sent.length, 2, "sent now, so not again");
+});
+
+test("a saved form recorded as too old or cut off can be pressed again", async (t) => {
+  const { r, view } = await leftOver(t, { old: { at: Date.now() - 16 * 60_000 }, began: { began: true } });
+  r.menu.start(); await waitFor(async () => r.failures.length === 2 && (await r.left()).length === 0); assert.equal(r.sends.length, 0);
+  await r.menu.handle(submit({ ...view, id: "V-old" })); await r.menu.handle(submit({ ...view, id: "V-began" }));
+  await waitFor(() => r.sends.length === 2);
+});
+
 test("without a form, the same message pressed again right away is sent once; one that failed can be sent again", async (t) => {
   await m.settings.updateSlack({ skipModal: true, defaultTarget: "new", defaultProjectId: "p-acme" }); t.after(() => m.settings.updateSlack({ skipModal: false, defaultProjectId: null }));
   const r = rig(t); await r.menu.handle(shortcut()); await waitFor(() => r.sends.length === 1);

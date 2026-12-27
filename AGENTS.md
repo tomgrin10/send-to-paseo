@@ -405,8 +405,8 @@ One failure mode that has already cost time elsewhere in this codebase's lineage
    after it. A submitted pop-up is saved in `plugin-data/send-to-paseo/slack-pending/` (0600) before the answer that closes
    it: after a restart one that hadn't begun is sent, one that had is recorded as failed and never sent twice, and one older
    than 15 minutes is only recorded. That plugin tells the person to press again when an answer was late, so one pop-up (its
-   `view.id`), and one message without a form, is sent once. Without that
-   plugin: one offer nobody takes, no file, no further call. "Couldn't ask" is `unknown`, never "not there". An app of this
+   `view.id`), and one message without a form, is sent once. One whose send ended as a recorded failure is forgotten, after
+   its file is gone, so pressing again sends it. Without that plugin: one offer nobody takes, no file, no further call. "Couldn't ask" is `unknown`, never "not there". An app of this
    plugin's own stays connected until the person turns it off, because its menu entry stays in Slack until the app is
    deleted there. `plugin/server/slack-plugin.test.mjs`.
 13. **Invariant: one Slack app, one connection (one-slack-app-one-connection).** Slack hands each event to any one open
