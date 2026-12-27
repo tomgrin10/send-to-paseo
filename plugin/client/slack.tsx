@@ -125,6 +125,8 @@ export function SlackSection<S extends Styles>({ hostId, theme, compact, styles,
   // While Slack for Paseo has the app, the switch is off, so one press asks for it back.
   const held = slackAppHeld(config, connection);
   const on = config.enabled && !held;
+  // Its own app can still be asked for while the menu also comes through Slack for Paseo.
+  const ownUsed = !there || on;
   const setupOpen = slackSetupOpen(config, connection, showSetup, via);
   const project = projects.find((entry) => entry.id === config.defaultProjectId) ?? null;
   const newLabel = project === null ? "New agent (choose a project)" : `New agent in ${project.name}`;
@@ -176,7 +178,7 @@ export function SlackSection<S extends Styles>({ hostId, theme, compact, styles,
             <Text style={styles.body}>{held ? "The Slack app you made here" : "Your other Slack app"}, {slackAppNames(config.appName).appName}</Text>
             <Text style={styles.muted}>
               {held ? connection.detail : on
-                ? `${connection.token !== null ? "Not connected: one token needs replacing" : connectionText(connection, true, config.teamName)}. Until you delete it, Slack shows Send to Paseo twice in the menu. Once the new one has worked for you, turn this off and delete the app in Slack.`
+                ? `${connection.token !== null ? "Not connected: one token needs replacing" : connectionText(connection, true, config.teamName).replace(/\.$/, "")}.${connection.state !== "connected" ? "" : " Until you delete it, Slack shows Send to Paseo twice in the menu. Once the new one has worked for you, turn this off and delete the app in Slack."}`
                 : "Off. You can delete it in Slack, or turn it on again here."}
             </Text>
             <ExternalLink href={appPages(config.appId).appLevelTokens} accessibilityLabel="Open the app in Slack">
@@ -219,7 +221,7 @@ export function SlackSection<S extends Styles>({ hostId, theme, compact, styles,
         />
       ) : null}
 
-      {config.pendingClaim === null || there ? null : (
+      {config.pendingClaim === null || !ownUsed ? null : (
         <View
           accessibilityRole="alert"
           style={{ ...styles.row, flexWrap: "wrap", borderRadius: 8, padding: 10, backgroundColor: tint(c.statusWarning, c) }}
@@ -238,7 +240,7 @@ export function SlackSection<S extends Styles>({ hostId, theme, compact, styles,
       )}
 
       {!hasTokens && !there ? null : <>
-      {config.ownerUserId === null || there ? null : (
+      {config.ownerUserId === null || !ownUsed ? null : (
         <View style={{ ...styles.row, borderTopWidth: 1, borderTopColor: c.border, paddingTop: 10, flexWrap: "wrap" }}>
           <View style={{ flex: 1, gap: 2, minWidth: 176 }}>
             <Text style={styles.body}>Owner</Text>

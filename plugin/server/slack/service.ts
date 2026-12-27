@@ -50,7 +50,7 @@ function slackConfig(slack: Settings["slack"], suggestedName: string | null): Sl
   };
 }
 
-export function slackSettings(slack: SlackRuntime, menu: Pick<MenuThroughPlugin, "status">): SlackSettings {
+export function slackSettings(slack: SlackRuntime, menu: Pick<MenuThroughPlugin, "status" | "uses">): SlackSettings {
   const now = async (current: Settings): Promise<Now> => ({
     config: slackConfig(current.slack, current.slack.appName === null ? appNameFromGitUser(await readGitUserName()) : null),
     connection: slack.connection(),
@@ -87,11 +87,11 @@ export function slackSettings(slack: SlackRuntime, menu: Pick<MenuThroughPlugin,
       if (answerClaim !== undefined && !(await settings.answerSlackClaim(answerClaim.userId, answerClaim.allow))) {
         throw new Error("That request is no longer waiting: it was answered, it lapsed, or someone already owns the shortcut.");
       }
-      const next = await settings.updateSlack(patch);
-      // "Couldn't ask" counts as in use: two connections to one app lose messages.
-      if (enabled === true) await slack.takeBack(async () => { const { via, status } = await menu.status(); return via === "unknown" || (status !== null && status.app === readToken(next.slack.appToken ?? "").appId); });
+      await settings.updateSlack(patch);
+      if (enabled === true) await slack.takeBack((app) => menu.uses(app));
       await slack.reconcile();
-      return now(next);
+      // Read again: an app Slack for Paseo still uses is saved as off.
+      return now(await settings.read());
     },
     async paste(box, text) {
       const result = await pasteToken(box, text, { fetch, read: async () => (await settings.read()).slack, save: async (patch) => (await settings.updateSlack(patch)).slack });

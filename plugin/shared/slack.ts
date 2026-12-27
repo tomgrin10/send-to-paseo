@@ -445,15 +445,15 @@ export function slackSetupSteps(
   };
 }
 
-/**
- * One app shows several machines, and another one may run an older plugin that doesn't send the newer fields. Missing
- * reads as null, "nothing to report"; compared with `=== null` as it came, it would show a warning or a broken link.
- */
-/** With both tokens saved, "off" with a reason has one meaning: Slack for Paseo has this app. */
+/** With both tokens saved, "off" with a reason means Slack for Paseo has this app, or that this couldn't be read. */
 export function slackAppHeld(config: Pick<SlackConfig, "appTokenPreview" | "botTokenPreview">, connection: Pick<SlackConnection, "state" | "detail">): boolean {
   return config.appTokenPreview !== null && config.botTokenPreview !== null && connection.state === "off" && connection.detail !== null;
 }
 
+/**
+ * One app shows several machines, and another one may run an older plugin that doesn't send the newer fields. Missing
+ * reads as null, "nothing to report"; compared with `=== null` as it came, it would show a warning or a broken link.
+ */
 export function completeSlack<T extends { config: SlackConfig; connection: SlackConnection; via?: SlackVia | null }>(data: T): T & { via: SlackVia | null } {
   const { config, connection } = data;
   return {

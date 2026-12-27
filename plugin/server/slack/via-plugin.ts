@@ -5,7 +5,7 @@ import { pluginCaller, type InvokePluginRpc } from "../call-plugin/index";
 import { settings } from "../settings";
 import { SlackApiError, type SlackApi } from "./api";
 import { createSlackApp, type SlackAppDeps, type SlackSendInput } from "./app";
-import { PendingSends, type Pending } from "./pending";
+import { PendingSends, viewOf, type Pending } from "./pending";
 import { recordFailedSlackSend, sendSlackToPaseo, slackTargets } from "./send";
 import { readSubmission } from "./views";
 
@@ -23,6 +23,16 @@ const STATUS_MS = 1_500;
 const OFFER_AGAIN_MS = [2_000, 10_000, 60_000] as const;
 /** A reload may overlap with the process before it, which finishes its own sends. */
 const LEFT_AFTER_MS = 10_000;
+/** While another process may still be finishing its own, look again this often. */
+const LEFT_AGAIN_MS = 30_000;
+/** A form is sent after a restart only while the person still expects it. */
+const TOO_OLD_MS = 15 * 60_000;
+/** Slack for Paseo says "try again" when an answer was late: the same message without a form isn't sent twice within this. */
+const SAME_MESSAGE_MS = 2 * 60_000;
+/** "Not there" can be a reload: asked again after this before its app is taken. */
+const ABSENT_AGAIN_MS = 3_000;
+const REMEMBERED = 200;
+export const TOO_OLD = "Paseo stopped before this was sent, and it's too old to send now. Send it again if you still want it.";
 export const RESTARTED = "Paseo restarted while this was being sent. Check whether an agent has it before you send it again.";
 
 export interface MenuThroughPluginOptions {
@@ -32,6 +42,8 @@ export interface MenuThroughPluginOptions {
   log?: (line: string) => void;
   offerAgainMs?: readonly number[];
   leftAfterMs?: number;
+  leftAgainMs?: number;
+  absentAgainMs?: number;
 }
 
 export class MenuThroughPlugin {
@@ -43,6 +55,10 @@ export class MenuThroughPlugin {
   private readonly timers = new Set<ReturnType<typeof setTimeout>>();
   private stopped = false;
   private readonly app;
+  /** Pop-ups that were accepted, by their id, with their saving. */
+  private readonly accepted = new Map<string, Promise<void>>();
+  /** Messages sent without a form, and when. */
+  private readonly direct = new Map<string, number>();
   private from: { user: string; name: string | null } = { user: "", name: null };
 
   constructor(private readonly o: MenuThroughPluginOptions) {
@@ -51,7 +67,7 @@ export class MenuThroughPlugin {
     this.look = pluginCaller(o.invoke);
     this.pending = new PendingSends(o.directory ?? join(process.env.PASEO_HOME ?? join(homedir(), ".paseo"), "plugin-data", "send-to-paseo", "slack-pending"));
     // One for every call, because a typed search is answered from what the pop-up read when it opened.
-    this.app = this.make(() => this.from, (input) => this.send(input));
+    this.app = this.make(() => this.from, (input) => this.sendDirect(input));
   }
 
   start(): void {
@@ -78,6 +94,20 @@ export class MenuThroughPlugin {
     return status?.success ? { via: viaOf(status.data), status: status.data } : { via: "unknown", status: null };
   }
 
+  /**
+   * Whether that plugin uses this app, asked now: before its app is taken, a remembered "not there" isn't enough, and one
+   * fresh one may be a reload. "Couldn't ask" counts as in use.
+   */
+  async uses(app: string): Promise<boolean> {
+    for (let again = false; ; again = true) {
+      const answer = await this.ask(SLACK_PLUGIN, "slack.status", { v: 1 }, { timeoutMs: STATUS_MS });
+      if (answer.status === "ok") { const status = pluginStatusSchema.safeParse(answer.value); return !status.success || status.data.app === app; }
+      if (answer.status === "unknown") return true;
+      if (again) return false;
+      await new Promise((next) => setTimeout(next, this.o.absentAgainMs ?? ABSENT_AGAIN_MS));
+    }
+  }
+
   /** One payload from Slack. The answer goes back at once; the work runs after it. */
   async handle(call: SlackMenuCall): Promise<{ ack?: Record<string, unknown> }> {
     const from = personOf(call);
@@ -97,10 +127,22 @@ export class MenuThroughPlugin {
     const reply = this.submission(call, () => entry);
     const ack = await reply?.ack;
     if (reply?.after === undefined) return ack === undefined ? {} : { ack };
+    const after = reply.after, view = viewOf(call);
     // Saved before Slack closes the pop-up. When it can't be, this throws, and the pop-up stays open with the words in it.
-    entry = await this.pending.save(call);
-    this.finish(entry, reply.after);
+    const save = async () => {
+      if (view !== null && await this.pending.has(view)) return;
+      entry = await this.pending.save(call);
+      this.finish(entry, after);
+    };
+    // A late answer makes Slack for Paseo say "press the button again": the same pop-up is sent once.
+    const saving = (view === null ? undefined : this.accepted.get(view)) ?? save();
+    if (view !== null) this.accept(view, saving);
+    try { await saving; } catch (error) { if (view !== null) this.accepted.delete(view); throw error; }
     return ack === undefined ? {} : { ack };
+  }
+  private accept(view: string, saving: Promise<void>): void {
+    this.accepted.set(view, saving);
+    for (const old of this.accepted.keys()) { if (this.accepted.size <= REMEMBERED) break; this.accepted.delete(old); }
   }
   private submission(call: SlackMenuCall, entry: () => Pending | null) {
     const from = personOf(call);
@@ -116,14 +158,22 @@ export class MenuThroughPlugin {
   }
 
   private async finishLeft(): Promise<void> {
-    for (const left of await this.pending.left()) {
-      const entry: Pending = { ...left, pid: process.pid };
-      const reply = left.began ? undefined : this.submission(left.call, () => entry);
-      if (reply?.after !== undefined) { await this.pending.write(entry); this.finish(entry, reply.after); continue; }
-      const { ref, target, projectId, instruction, replyMode } = readSubmission(left.call.payload.view as never);
-      if (ref !== null) await this.recordFailure({ ref, target, projectId, instruction, replyMode: replyMode ?? "none", permalink: null }, new Error(RESTARTED));
-      await this.pending.done(left.id);
+    const { left, busy } = await this.pending.left();
+    for (const entry of left) {
+      // One that can't be handled doesn't stop the others.
+      try { await this.finishOne(entry); } catch (error) { this.log(`[send-to-paseo] Slack menu: couldn't finish a saved form: ${error instanceof Error ? error.name : "error"}`); }
     }
+    if (busy) this.later(this.o.leftAgainMs ?? LEFT_AGAIN_MS, () => this.finishLeft());
+  }
+  private async finishOne(left: Pending): Promise<void> {
+    const entry: Pending = { ...left, ...this.pending.mine() }, view = viewOf(left.call);
+    const old = !(Math.abs(Date.now() - left.at) < TOO_OLD_MS);
+    if (view !== null) this.accept(view, Promise.resolve());
+    const reply = left.began || old ? undefined : this.submission(left.call, () => entry);
+    if (reply?.after !== undefined) { await this.pending.write(entry); this.finish(entry, reply.after); return; }
+    const { ref, target, projectId, instruction, replyMode } = readSubmission(left.call.payload.view as never);
+    if (ref !== null) await this.recordFailure({ ref, target, projectId, instruction, replyMode: replyMode ?? "none", permalink: null }, new Error(left.began ? RESTARTED : TOO_OLD));
+    await this.pending.done(left.id);
   }
 
   private make(from: () => { user: string }, send: SlackAppDeps["send"]) {
@@ -136,6 +186,14 @@ export class MenuThroughPlugin {
       recordFailure: (input, error) => this.recordFailure(input, error),
       log: this.log,
     });
+  }
+  /** Without a form. One that failed may be pressed again at once. */
+  private async sendDirect(input: SlackSendInput): Promise<void> {
+    const key = `${input.ref.channelId}/${input.ref.ts}`, now = Date.now();
+    for (const [old, at] of this.direct) if (now - at >= SAME_MESSAGE_MS) this.direct.delete(old);
+    if (this.direct.has(key)) { this.log("[send-to-paseo] Slack menu: this message was just sent, so not again"); return; }
+    this.direct.set(key, now);
+    try { await this.send(input); } catch (error) { this.direct.delete(key); throw error; }
   }
   private send(input: SlackSendInput, from = this.from): Promise<void> {
     return (this.o.paseo?.send ?? sendSlackToPaseo)({ ...input, sender: from });

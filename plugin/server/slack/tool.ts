@@ -31,7 +31,7 @@ function describe(v: View): string {
           : via === "not-connected" ? "The plugin Slack for Paseo has the message menu, but isn't connected to Slack right now. Its settings say why."
             : via === "unknown" ? "Couldn't ask the plugin Slack for Paseo whether it has the message menu."
               : "The plugin Slack for Paseo is here too. Its Slack app can have this menu, chosen in its settings (or with its tool slack_setup), so no second app is needed.",
-    slackAppHeld(c, connection) ? "The Slack app made here is used by Slack for Paseo now, so this plugin isn't connected to it. Don't delete the app."
+    slackAppHeld(c, connection) ? `The Slack app made here: ${connection.detail} Don't delete the app: it may be in use.`
       : all && !c.enabled ? "The Slack app made here is off."
         : all ? `The Slack app made here: ${connection.state === "connected" ? `connected to ${c.teamName ?? "Slack"}` : connection.detail ?? (connection.state === "connecting" ? "connecting" : "not connected")}.${there && connection.state === "connected" ? " So Slack shows Send to Paseo twice in the menu, until this app is turned off and deleted in Slack." : ""}`
           : null,
@@ -42,7 +42,7 @@ function describe(v: View): string {
       `2. ${has.app ? "" : `On ${pages.appLevelTokens} they make an app-level token with connections:write (xapp-…). `}${has.bot ? "" : `On ${pages.install} they install the app and copy the bot token (xoxb-…).`}`.trim(),
       "3. They attach what is missing as secrets, or paste it in Settings. Never into the chat. Then use do: keys with the files.",
     ].filter(Boolean).join("\n"),
-    all && !there ? c.ownerUserId !== null ? `Owner: ${inTeam(c.ownerName ?? c.ownerUserId, c.ownerTeamDomain ?? c.ownerTeamId)}. Only they can use it.`
+    all && (!there || (c.enabled && !slackAppHeld(c, connection))) ? c.ownerUserId !== null ? `Owner: ${inTeam(c.ownerName ?? c.ownerUserId, c.ownerTeamDomain ?? c.ownerTeamId)}. Only they can use it.`
       : claim !== null ? `${inTeam(claim.name ?? claim.userId, claim.teamDomain ?? claim.teamId)} (${claim.userId}) asks to use it. do: allow or do: deny, with user: "${claim.userId}".`
         : "Nobody uses it yet. The person presses Send to Paseo on a message in Slack once, and is then allowed here." : null,
     `Defaults: new agents start in ${project ?? "no project yet"}. Sends go to ${c.defaultTarget === NEW_AGENT_TARGET ? "a new agent" : `the agent ${v.agents.find((a) => a.id === c.defaultTarget)?.label ?? "with the id"} (${c.defaultTarget})`}. Reply: ${REPLY_MODE_LABELS[c.replyMode]}. The pop-up is ${c.skipModal ? "skipped" : "shown"}.${c.postHint === "" ? "" : ` Agents post to Slack with: ${c.postHint}`}`,
@@ -53,7 +53,7 @@ function data(v: View) {
   const { config: c, connection } = v, held = slackAppHeld(c, connection);
   return {
     throughSlackForPaseo: v.via,
-    ownApp: { on: c.enabled && !held, state: connection.state, usedBySlackForPaseo: held, saved: saved(v), app: c.appId, team: c.teamName, name: c.appName },
+    ownApp: { on: c.enabled && !held, state: connection.state, mayBeUsedBySlackForPaseo: held, saved: saved(v), app: c.appId, team: c.teamName, name: c.appName },
     owner: c.ownerUserId === null ? null : { user: c.ownerUserId, name: c.ownerName },
     asks: c.pendingClaim === null ? null : { user: c.pendingClaim.userId, name: c.pendingClaim.name, team: c.pendingClaim.teamDomain ?? c.pendingClaim.teamId },
     defaults: { project: c.defaultProjectId, sendTo: c.defaultTarget, reply: c.replyMode, skipPopup: c.skipModal, howToPost: c.postHint },

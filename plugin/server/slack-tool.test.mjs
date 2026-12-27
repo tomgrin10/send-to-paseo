@@ -39,7 +39,7 @@ async function setup(t, slack = {}, { via = null, refuse = null, held = false } 
     accepted: async () => runtime.reconcile(), connection: () => connection, takeBack: async () => {}, stop() {},
   };
   await runtime.reconcile();
-  const service = m.slackSettings(runtime, { status: async () => ({ via, status: null }) });
+  const service = m.slackSettings(runtime, { status: async () => ({ via, status: null }), uses: async () => held });
   // The lists come from Paseo itself, which isn't here.
   const lists = { projects: [{ id: "p-1", name: "acme" }, { id: "p-2", name: "twin" }, { id: "p-3", name: "twin" }], agents: [{ id: "caller", label: "Fixture" }, { id: "a-2", label: "Site helper" }], via };
   const tool = m.slackTool({ ...service, read: async () => ({ ...(await service.update({})), ...lists }) }, { ms: 50, every: 5 });
