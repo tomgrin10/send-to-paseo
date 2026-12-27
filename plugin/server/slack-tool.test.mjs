@@ -29,13 +29,13 @@ const app = await file("app", APP), app2 = await file("app2", APP2), bot = await
 
 const EMPTY = { enabled: false, appToken: null, botToken: null, teamName: null, ownerUserId: null, ownerTeamId: null, ownerName: null, ownerTeamDomain: null, pendingClaim: null, appName: "dana", postHint: null, defaultTarget: "new", defaultProjectId: null, replyMode: "post", skipModal: false };
 const saved = async () => (await m.settings.read()).slack;
-async function setup(t, slack = {}, { via = null, refuse = null, held = false } = {}) {
+async function setup(t, slack = {}, { via = null, refuse = null, held = false, detail = null } = {}) {
   await m.settings.updateSlack({ ...EMPTY, ...slack });
   const real = globalThis.fetch, asked = []; t.after(() => { globalThis.fetch = real; });
   globalThis.fetch = async (url) => { asked.push(String(url)); return { status: 200, json: async () => refuse ? { ok: false, error: refuse } : { ok: true, team: "Acme Example" } }; };
-  let connection = { state: "off", detail: held ? m.HELD_ELSEWHERE : null, since: null, token: null, popupError: null };
+  let connection = { state: "off", detail: held ? m.HELD_ELSEWHERE : detail, since: null, token: null, popupError: null };
   const runtime = {
-    reconcile: async () => { const s = await saved(); if (!held) connection = { ...connection, state: s.enabled && s.appToken && s.botToken ? "connected" : "off" }; },
+    reconcile: async () => { const s = await saved(); if (!held) connection = { ...connection, state: s.enabled && s.appToken && s.botToken ? detail === null ? "connected" : "backoff" : "off" }; },
     accepted: async () => runtime.reconcile(), connection: () => connection, takeBack: async () => {}, stop() {},
   };
   await runtime.reconcile();
@@ -55,6 +55,11 @@ test("looking says what is left to do, and changes nothing", async (t) => {
   assert.match(r.text, /isn't set up/); assert.match(r.text, /https:\/\/api\.slack\.com\/apps\?/); assert.match(r.text, /Never into the chat/);
   assert.deepEqual(r.structuredContent.ownApp.saved, { app: false, bot: false }); assert.equal(r.structuredContent.done, undefined);
   assert.deepEqual(await saved(), before);
+});
+
+test("why it isn't connected ends in one full stop", async (t) => {
+  const { call } = await setup(t, { ...both, enabled: true }, { detail: "Slack closed the connection. Retrying in 1 s." });
+  assert.match((await call()).text, /Retrying in 1 s\.(\n|$)/);
 });
 
 test("the defaults: each one, checked against what there is", async (t) => {

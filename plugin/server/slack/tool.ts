@@ -33,7 +33,7 @@ function describe(v: View): string {
               : "The plugin Slack for Paseo is here too. Its Slack app can have this menu, chosen in its settings (or with its tool slack_setup), so no second app is needed.",
     slackAppHeld(c, connection) ? `The Slack app made here: ${connection.detail} Don't delete the app: it may be in use.`
       : all && !c.enabled ? "The Slack app made here is off."
-        : all ? `The Slack app made here: ${connection.state === "connected" ? `connected to ${c.teamName ?? "Slack"}` : connection.detail ?? (connection.state === "connecting" ? "connecting" : "not connected")}.${there && connection.state === "connected" ? " So Slack shows Send to Paseo twice in the menu, until this app is turned off and deleted in Slack." : ""}`
+        : all ? `The Slack app made here: ${connection.state === "connected" ? `connected to ${c.teamName ?? "Slack"}` : connection.detail?.replace(/\.$/, "") ?? (connection.state === "connecting" ? "connecting" : "not connected")}.${there && connection.state === "connected" ? " So Slack shows Send to Paseo twice in the menu, until this app is turned off and deleted in Slack." : ""}`
           : null,
     all && connection.popupError !== null ? `Slack wouldn't open the last pop-up (${connection.popupError}). Check that both tokens come from the same Slack app.` : null,
     all || there ? null : [
