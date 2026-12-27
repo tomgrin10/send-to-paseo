@@ -150,7 +150,16 @@ export class MenuThroughPlugin {
       const now = entry();
       if (now !== null) await this.pending.write({ ...now, began: true });
       await this.send(input, from);
+    }, async (input, error) => {
+      try { await this.recordFailure(input, error); } finally { await this.over(entry()); }
     })({ envelope_id: "", type: "interactive", payload: call.payload });
+  }
+  /** Failed, and said so: the same pop-up, still open after a late answer, may be sent again. Its file goes first. */
+  private async over(entry: Pending | null): Promise<void> {
+    if (entry === null) return;
+    await this.pending.done(entry.id);
+    const view = viewOf(entry.call);
+    if (view !== null) this.accepted.delete(view);
   }
   /** Kept when it didn't get as far as an answer, so the next start looks at it. */
   private finish(entry: Pending, after: () => Promise<void>): void {
@@ -173,17 +182,17 @@ export class MenuThroughPlugin {
     if (reply?.after !== undefined) { await this.pending.write(entry); this.finish(entry, reply.after); return; }
     const { ref, target, projectId, instruction, replyMode } = readSubmission(left.call.payload.view as never);
     if (ref !== null) await this.recordFailure({ ref, target, projectId, instruction, replyMode: replyMode ?? "none", permalink: null }, new Error(left.began ? RESTARTED : TOO_OLD));
-    await this.pending.done(left.id);
+    await this.over(left);
   }
 
-  private make(from: () => { user: string }, send: SlackAppDeps["send"]) {
+  private make(from: () => { user: string }, send: SlackAppDeps["send"], recordFailure: SlackAppDeps["recordFailure"] = (input, error) => this.recordFailure(input, error)) {
     return createSlackApp({
       readSettings: async () => ({ ...(await settings.read()).slack, ownerUserId: from().user, pendingClaim: null }),
       requestClaim: async () => "owned",
       api: () => this.api,
       targets: this.o.paseo?.targets ?? slackTargets,
       send,
-      recordFailure: (input, error) => this.recordFailure(input, error),
+      recordFailure,
       log: this.log,
     });
   }
