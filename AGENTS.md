@@ -420,7 +420,9 @@ One failure mode that has already cost time elsewhere in this codebase's lineage
 14. **Invariant: what a person can do in Settings, Slack, an agent can do too (slack-settings-for-agents).** The page's RPCs
    and the tool `send_to_paseo_slack` (`server/slack/tool.ts`) go through one `slackSettings` (`server/slack/service.ts`).
    A token goes in only as a file in Paseo's secrets folder and never comes out, not even its preview. Replacing or removing
-   a token, allowing a person and resetting the owner say first what will happen and need `confirm`. A new field in
+   a token says first what will happen and needs `confirm`. **Who may use the menu is set by a person
+   (slack-owner-set-by-a-person):** Allow, changing the owner and how agents post (`postHint`, which every later prompt
+   from Slack carries) are only in Settings. The tool shows them and says where; it can only refuse a request. A new field in
    `updateSlack` fails `plugin/server/slack-tool.test.mjs` until the tool has it.
 
 There are no `setInterval`s in the plugin server, and there must not be: the rate-limit window

@@ -63,16 +63,16 @@ test("why it isn't connected ends in one full stop", async (t) => {
 });
 
 test("the defaults: each one, checked against what there is", async (t) => {
-  const { call } = await setup(t, both);
-  await call({ do: "defaults", project: "acme", sendTo: "me", reply: "draft", howToPost: "acme-slack send", skipPopup: true });
+  const { call } = await setup(t, { ...both, postHint: "acme-slack send" });
+  await call({ do: "defaults", project: "acme", sendTo: "me", reply: "draft", skipPopup: true });
   const { defaultProjectId, defaultTarget, replyMode, postHint, skipModal } = await saved();
   assert.deepEqual({ defaultProjectId, defaultTarget, replyMode, postHint, skipModal }, { defaultProjectId: "p-1", defaultTarget: "caller", replyMode: "draft", postHint: "acme-slack send", skipModal: true });
   for (const [input, why] of [[{ project: "nope" }, /no such project/], [{ project: "twin" }, /Several/], [{ sendTo: "a-9" }, /isn't in the list/], [{}, /Say what/]]) {
     const r = await call({ do: "defaults", ...input }); assert.equal(r.structuredContent.done, false); assert.match(r.text, why);
   }
   assert.equal((await saved()).defaultProjectId, "p-1", "a refused one changes nothing");
-  await call({ do: "defaults", project: null, sendTo: "new", howToPost: "" });
-  const after = await saved(); assert.deepEqual([after.defaultProjectId, after.defaultTarget, after.postHint], [null, "new", null]);
+  await call({ do: "defaults", project: null, sendTo: "new" });
+  const after = await saved(); assert.deepEqual([after.defaultProjectId, after.defaultTarget, after.postHint], [null, "new", "acme-slack send"]);
 });
 
 test("keys: only from Paseo's secrets folder, of the right kind, and a saved one is replaced only with confirm", async (t) => {
@@ -104,17 +104,16 @@ test("on and off; without keys there is nothing to turn on; an app Slack for Pas
   assert.equal(r.structuredContent.done, false); assert.match(r.text, /still uses this Slack app/); assert.match((await held.call()).text, /Don't delete the app/);
 });
 
-test("who may use it: allow and deny name the person who asks, and allow asks the user first", async (t) => {
+test("who may use it, and how agents post, are shown but set only by a person in Settings; deny names who asks", async (t) => {
   const pendingClaim = { userId: "U0DANA", name: "dana", teamId: "T0EXAMPLE", teamDomain: "acme-example", requestedAt: new Date().toISOString() };
-  const { call } = await setup(t, { ...both, pendingClaim });
-  assert.match((await call()).text, /U0DANA/);
-  assert.equal((await call({ do: "allow", user: "U0OTHER", confirm: true })).structuredContent.done, false);
-  assert.equal((await call({ do: "allow", user: "U0DANA" })).structuredContent.needsConfirm, true); assert.equal((await saved()).ownerUserId, null);
-  assert.match((await call({ do: "allow", user: "U0DANA", confirm: true })).text, /Owner: dana in acme-example/); assert.equal((await saved()).ownerUserId, "U0DANA");
-  assert.equal((await call({ do: "reset-owner" })).structuredContent.needsConfirm, true);
-  await call({ do: "reset-owner", confirm: true }); assert.equal((await saved()).ownerUserId, null);
-  const again = await setup(t, { ...both, pendingClaim }); await again.call({ do: "deny", user: "U0DANA" });
-  assert.deepEqual([(await saved()).ownerUserId, (await saved()).pendingClaim], [null, null]);
+  const { call } = await setup(t, { ...both, pendingClaim, postHint: "acme-slack send" }), before = await saved();
+  const { text } = await call(); assert.match(text, /dana in acme-example \(U0DANA\) asks/); assert.match(text, /press Allow in Settings, Send to Paseo, Slack/); assert.match(text, /acme-slack send/);
+  for (const input of [{ do: "allow", user: "U0DANA", confirm: true }, { do: "reset-owner", confirm: true }, { do: "defaults", howToPost: "x", confirm: true }]) await assert.rejects(call(input));
+  assert.deepEqual(await saved(), before);
+  assert.equal((await call({ do: "deny", user: "U0OTHER" })).structuredContent.done, false); assert.ok((await saved()).pendingClaim);
+  await call({ do: "deny", user: "U0DANA" }); assert.deepEqual([(await saved()).ownerUserId, (await saved()).pendingClaim], [null, null]);
+  const owned = await setup(t, { ...both, enabled: true, ownerUserId: "U0DANA", ownerName: "dana" });
+  assert.match((await owned.call()).text, /Owner: dana.*A person can change that in Settings/);
 });
 
 test("removing keys asks first; the name is saved", async (t) => {
@@ -125,9 +124,9 @@ test("removing keys asks first; the name is saved", async (t) => {
   await call({ do: "name", name: "kim" }); assert.equal((await saved()).appName, "kim");
 });
 
-test("everything the page can change, the tool can too", () => {
-  const tool = { enabled: "on", removeToken: "remove-keys", defaultTarget: "sendTo", defaultProjectId: "project", replyMode: "reply", skipModal: "skipPopup", resetOwner: "reset-owner", postHint: "howToPost", appName: "name", answerClaim: "allow" };
-  assert.deepEqual(Object.keys(m.updateSlack.input.shape).filter((key) => key !== "serverId").sort(), Object.keys(tool).sort(), "a new setting on the page needs its way in the tool (server/slack/tool.ts), then add it here");
+test("everything the page can change, the tool can too, except what only a person sets", () => {
+  const tool = { enabled: "on", removeToken: "remove-keys", defaultTarget: "sendTo", defaultProjectId: "project", replyMode: "reply", skipModal: "skipPopup", appName: "name", answerClaim: "deny" }, person = ["resetOwner", "postHint"];
+  assert.deepEqual(Object.keys(m.updateSlack.input.shape).filter((key) => key !== "serverId").sort(), [...Object.keys(tool), ...person].sort(), "a new setting on the page needs its way in the tool (server/slack/tool.ts), then add it here");
   const { shape } = m.slackTool({}).input, does = JSON.stringify(m.slackTool({}).input.toJSONSchema?.() ?? "");
   for (const way of Object.values(tool)) assert.ok(way in shape || does.includes(`"${way}"`), way);
 });

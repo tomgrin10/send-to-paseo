@@ -207,9 +207,9 @@ More help: [plugin troubleshooting](plugin/README.md#troubleshooting) and
 - `send_to_paseo_bridge_status` reports the bridge's state, port, pairing status, send mode, default provider and the
   health of the executables it needs (`git`, `gh`). Pairing tokens, connection codes, daemon credentials and recent
   prompt text are never included. It doesn't start agents, send work or change pairing.
-- `send_to_paseo_slack` shows and changes what the Slack section in Settings does: the defaults, on and off, the tokens and
-  who may use it. Tokens go in only as attached secrets, by file, and never come out. Replacing or removing a token,
-  allowing a person and resetting the owner need your OK first.
+- `send_to_paseo_slack` shows the Slack section in Settings and changes most of it: the defaults, on and off, and the
+  tokens. Tokens go in only as attached secrets, by file, and never come out. Replacing or removing one needs your OK
+  first. Who may use the menu, and how agents post to Slack, only you can set, in Settings.
 
 The tools reach interactive Claude and Codex sessions; set the agent label `plugin-tools/enabled` to `"false"` to turn
 them off for one agent.
