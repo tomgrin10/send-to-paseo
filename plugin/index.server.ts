@@ -1,4 +1,5 @@
 import { registerSettingsFeed } from "./server/settings-feed/index";
+import { registerAgentTools } from "./server/agent-tools";
 import { contributeAgentTools } from "./server/native-tools";
 import { displayFeed, displayPreferences } from "./shared/display";
 import type { PluginServerContext } from "@getpaseo/plugin/server";
@@ -38,37 +39,12 @@ import {
   testMachine,
 } from "./server/peers";
 import { requireServerTarget } from "./server/target";
-import { appNameFromGitUser, getSlack, liveClaim, pasteSlackToken, updateSlack, type SlackConfig } from "./shared/slack";
-import { cleanName, readToken } from "./shared/slack-setup/index.mjs";
-import { pasteToken } from "./server/slack/setup";
-import { readGitUserName } from "./server/git";
+import { getSlack, liveClaim, pasteSlackToken, updateSlack } from "./shared/slack";
 import { runSlack } from "./server/slack/index";
+import { slackSettings } from "./server/slack/service";
+import { slackTool } from "./server/slack/tool";
 import { MenuThroughPlugin } from "./server/slack/via-plugin";
 import { slackMenu, slackOffer } from "./shared/slack-plugin";
-import { listSlackAgents, listSlackProjects } from "./server/slack/send";
-import { previewToken, type Settings } from "./server/settings";
-import { withPaseo } from "./server/daemon";
-
-function slackConfig(slack: Settings["slack"], suggestedName: string | null): SlackConfig {
-  return {
-    enabled: slack.enabled,
-    appTokenPreview: slack.appToken === null ? null : previewToken(slack.appToken),
-    botTokenPreview: slack.botToken === null ? null : previewToken(slack.botToken),
-    appId: slack.appToken === null ? null : readToken(slack.appToken).appId,
-    teamName: slack.teamName,
-    ownerUserId: slack.ownerUserId,
-    ownerTeamId: slack.ownerTeamId,
-    ownerName: slack.ownerName,
-    ownerTeamDomain: slack.ownerTeamDomain,
-    pendingClaim: slack.ownerUserId === null ? liveClaim(slack.pendingClaim) : null,
-    postHint: slack.postHint ?? "",
-    appName: slack.appName ?? suggestedName ?? "",
-    defaultTarget: slack.defaultTarget,
-    defaultProjectId: slack.defaultProjectId,
-    replyMode: slack.replyMode,
-    skipModal: slack.skipModal,
-  };
-}
 
 export default function contribute(server: PluginServerContext) {
   // The sidebar row's summary, pushed on Paseo 0.16+ whenever the bridge state, a save (pairing, a send) or Follow-up's
@@ -237,57 +213,12 @@ export default function contribute(server: PluginServerContext) {
   server.handle(slackOffer, async () => { await menu.offer(); return {}; });
   menu.start();
 
-  server.handle(getSlack, async ({ serverId }) => {
-    await requireServerTarget(serverId);
-    const current = await settings.read();
-    // Best-effort lists for the pickers: an unreachable daemon leaves them empty, never fails the screen.
-    const [{ via }, projects, agents] = await Promise.all([
-      menu.status(),
-      listSlackProjects().catch(() => []),
-      withPaseo((paseo) => listSlackAgents(paseo)).catch(() => []),
-    ]);
-    const suggested = current.slack.appName === null ? appNameFromGitUser(await readGitUserName()) : null;
-    return { config: slackConfig(current.slack, suggested), connection: slack.connection(), projects, agents, via };
-  });
-
-  server.handle(updateSlack, async ({ serverId, enabled, removeToken, defaultTarget, defaultProjectId, replyMode, skipModal, resetOwner, answerClaim, appName, postHint }) => {
-    await requireServerTarget(serverId);
-    const patch: Partial<Settings["slack"]> = {};
-    if (removeToken === "app") patch.appToken = null;
-    if (removeToken === "bot") Object.assign(patch, { botToken: null, teamName: null });
-    if (enabled !== undefined) patch.enabled = enabled;
-    if (defaultTarget !== undefined) patch.defaultTarget = defaultTarget;
-    if (defaultProjectId !== undefined) patch.defaultProjectId = defaultProjectId;
-    if (replyMode !== undefined) patch.replyMode = replyMode;
-    if (skipModal !== undefined) patch.skipModal = skipModal;
-    if (appName !== undefined) patch.appName = cleanName(appName);
-    if (postHint !== undefined) patch.postHint = postHint.trim() === "" ? null : postHint.trim().replace(/\s+/g, " ");
-    if (resetOwner === true) {
-      patch.ownerUserId = null;
-      patch.ownerTeamId = null;
-      patch.ownerName = null;
-      patch.ownerTeamDomain = null;
-      patch.pendingClaim = null;
-    }
-    if (answerClaim !== undefined && !(await settings.answerSlackClaim(answerClaim.userId, answerClaim.allow))) {
-      throw new Error("That request is no longer waiting: it was answered, it lapsed, or someone already owns the shortcut.");
-    }
-    const next = await settings.updateSlack(patch);
-    // "Couldn't ask" counts as in use: two connections to one app lose messages.
-    if (enabled === true) await slack.takeBack(async () => { const { via, status } = await menu.status(); return via === "unknown" || (status !== null && status.app === readToken(next.slack.appToken ?? "").appId); });
-    await slack.reconcile();
-    const suggested = next.slack.appName === null ? appNameFromGitUser(await readGitUserName()) : null;
-    return { config: slackConfig(next.slack, suggested), connection: slack.connection() };
-  });
-
-  server.handle(pasteSlackToken, async ({ serverId, box, text }) => {
-    await requireServerTarget(serverId);
-    const result = await pasteToken(box, text, { fetch, read: async () => (await settings.read()).slack, save: async (patch) => (await settings.updateSlack(patch)).slack });
-    if (result.saved !== null) await slack.accepted(result.saved);
-    const current = await settings.read();
-    const suggested = current.slack.appName === null ? appNameFromGitUser(await readGitUserName()) : null;
-    return { ...result, config: slackConfig(current.slack, suggested), connection: slack.connection() };
-  });
+  // Settings and the agent tool do the same things through the same code.
+  const slackPage = slackSettings(slack, menu);
+  server.handle(getSlack, async ({ serverId }) => { await requireServerTarget(serverId); return slackPage.read(); });
+  server.handle(updateSlack, async ({ serverId, ...change }) => { await requireServerTarget(serverId); return slackPage.update(change); });
+  server.handle(pasteSlackToken, async ({ serverId, box, text }) => { await requireServerTarget(serverId); return slackPage.paste(box, text); });
+  const removeSlackTool = registerAgentTools(server, [slackTool(slackPage)]);
 
   const stopBridge = runBridge();
   // Connect now, not on the first popover: the click path never pays for a daemon connect (warm-daemon-connection).
@@ -299,6 +230,7 @@ export default function contribute(server: PluginServerContext) {
     attention.stop();
     stopDisplayFeed();
     removeTools();
+    removeSlackTool();
     slack.stop();
     menu.stop();
     await stopBridge();

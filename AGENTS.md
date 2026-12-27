@@ -413,6 +413,11 @@ One failure mode that has already cost time elsewhere in this codebase's lineage
    and none is written. A record that can't be read: no connection, no ack. Turning the switch on takes the app back only
    when Slack for Paseo isn't there or says it doesn't use it. Until then the switch shows off, also when it was turned off
    here before, and the card never says to delete that app (`slackAppHeld`).
+14. **Invariant: what a person can do in Settings, Slack, an agent can do too (slack-settings-for-agents).** The page's RPCs
+   and the tool `send_to_paseo_slack` (`server/slack/tool.ts`) go through one `slackSettings` (`server/slack/service.ts`).
+   A token goes in only as a file in Paseo's secrets folder and never comes out, not even its preview. Replacing or removing
+   a token, allowing a person and resetting the owner say first what will happen and need `confirm`. A new field in
+   `updateSlack` fails `plugin/server/slack-tool.test.mjs` until the tool has it.
 
 There are no `setInterval`s in the plugin server, and there must not be: the rate-limit window
 is pruned lazily on each request precisely because a live timer in this subprocess is what hangs
@@ -523,7 +528,7 @@ the mock bridge.
 
 ```sh
 cd plugin
-npm run verify                           # typecheck + 74 server checks + 141 node tests (host-client, settings, deps, main-agent, follow-up, send-message, projectless, daemon-connection, daemon-endpoint, attention, slack, slack-plugin) + 10 agent-tools/chat + 1 native-tools; never touches ~/.config/gh
+npm run verify                           # typecheck + 74 server checks + 149 node tests (host-client, settings, deps, main-agent, follow-up, send-message, projectless, daemon-connection, daemon-endpoint, attention, slack, slack-plugin, slack-tool) + 10 agent-tools/chat + 1 native-tools; never touches ~/.config/gh
 paseo plugin reload send-to-paseo && paseo plugin ls   # needs PASEO_PASSWORD on an authed daemon
 paseo plugin logs send-to-paseo          # expect the three dependency self-check lines, no stack traces
 time paseo plugin reload send-to-paseo   # must finish in seconds, twice — proves no reload hang
