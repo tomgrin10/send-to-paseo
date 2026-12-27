@@ -50,12 +50,18 @@ export interface SlackSocketDeps {
   clearTimeout: (handle: unknown) => void;
   log: (line: string) => void;
   onEnvelope: (envelope: SlackEnvelope) => EnvelopeReply | undefined;
+  /**
+   * Whether this plugin may be connected to the app, asked before every connect and every ack
+   * (one-slack-app-one-connection). Throws when that can't be read: then nothing connects and nothing is acked.
+   */
+  may?: () => Promise<boolean>;
   onState: (state: SlackSocketState) => void;
 }
 
 /** 1 s, 2 s, 4 s … capped at 60 s; reset by a `hello`. */
 export const BACKOFF_MS = [1_000, 2_000, 4_000, 8_000, 16_000, 30_000, 60_000] as const;
 const OPEN_TIMEOUT_MS = 10_000;
+export const HELD_ELSEWHERE = "Slack for Paseo uses this Slack app now, so this connection is off.";
 /** Errors from `apps.connections.open` that no retry will fix. */
 const FATAL = new Set(["invalid_auth", "not_authed", "account_inactive", "token_revoked", "token_expired", "not_allowed_token_type", "missing_scope"]);
 
@@ -138,6 +144,14 @@ export class SlackSocket {
     this.closeSocket();
     if (this.current.state !== "connecting") this.setState({ state: "connecting", detail: null });
 
+    if (this.deps.may !== undefined) {
+      let may: boolean | null = null;
+      try { may = await this.deps.may(); } catch { /* couldn't be read */ }
+      if (generation !== this.generation) return;
+      if (may === null) { this.scheduleReconnect("Couldn't read which plugin uses this Slack app."); return; }
+      if (!may) { this.stop(HELD_ELSEWHERE); return; }
+    }
+
     let url: string;
     try {
       const response = await this.deps.fetch("https://slack.com/api/apps.connections.open", {
@@ -207,6 +221,18 @@ export class SlackSocket {
     }
     if (typeof message.envelope_id !== "string") return;
     const envelope = message as SlackEnvelope;
+    if (this.deps.may === undefined) { this.take(socket, envelope); return; }
+    const generation = this.generation;
+    this.deps.may().then(
+      (may) => {
+        if (generation !== this.generation) return;
+        if (may) this.take(socket, envelope); else this.stop(HELD_ELSEWHERE);
+      },
+      () => this.deps.log(`[send-to-paseo] Slack: left a ${envelope.type} event alone: couldn't read which plugin uses this app`),
+    );
+  }
+
+  private take(socket: SlackWebSocketLike, envelope: SlackEnvelope): void {
     let reply: EnvelopeReply | undefined;
     try {
       reply = this.deps.onEnvelope(envelope);

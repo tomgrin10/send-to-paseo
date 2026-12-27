@@ -53,6 +53,10 @@ plugin's local settings file, readable only by the user's account; the message i
 recent-send history (channel identifier and a title) and the agent's own conversation. Nothing is sent to the
 developer.
 
+If the user has the plugin Slack for Paseo and chooses Send to Paseo for its message menu, that plugin connects to Slack and
+passes the same messages on, on the user's own machine; its own privacy terms cover the connection. A form that was sent is
+then kept in a local file, readable only by the user's account, until its message is with an agent (normally seconds).
+
 ## Storage and retention
 
 Settings, pairing tokens, preferences, and recent-send state are stored locally using Chrome

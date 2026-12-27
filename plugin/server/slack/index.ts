@@ -1,6 +1,9 @@
 import type { SlackConnection, SlackTokenBox } from "../../shared/slack";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { LineOwner } from "../line-owner/index";
 import { settings } from "../settings";
-import { explainSlackError } from "../../shared/slack-setup/index.mjs";
+import { explainSlackError, readToken } from "../../shared/slack-setup/index.mjs";
 import { SlackApiError, slackApi, type SlackApi } from "./api";
 import { createSlackApp, type SlackAppDeps } from "./app";
 import { recordFailedSlackSend, sendSlackToPaseo, slackTargets } from "./send";
@@ -23,6 +26,8 @@ export interface SlackRuntime {
   /** Slack just accepted this pasted token, even if it's the one already saved. */
   accepted(box: SlackTokenBox): Promise<void>;
   connection(): SlackConnection;
+  /** Someone turned this plugin's own app on, and Slack for Paseo, which had it, isn't using it any more. */
+  takeBack(used: () => Promise<boolean>): Promise<void>;
   stop(): void;
 }
 
@@ -83,6 +88,12 @@ export function runSlack(options: SlackRuntimeOptions = {}): SlackRuntime {
     return { openView: note(api.openView, true), updateView: note(api.updateView, false), permalink: api.permalink };
   };
 
+  /** The app the saved app-level token belongs to; null when the token doesn't say. */
+  const appId = async () => { const { slack } = await settings.read(); return slack.appToken === null ? null : readToken(slack.appToken).appId; };
+  // Read each time: tests move PASEO_HOME, and the record changes under us by design.
+  const owner = () => new LineOwner({ directory: join(process.env.PASEO_HOME ?? join(homedir(), ".paseo"), "plugin-data", "slack-line"), me: "send-to-paseo" });
+  const may = async () => { const id = await appId(); return id === null || (await owner().mayConnect(id, true)).may; };
+
   const app = createSlackApp({
     readSettings: async () => (await settings.read()).slack,
     requestClaim: (claim) => settings.requestSlackClaim(claim),
@@ -102,6 +113,7 @@ export function runSlack(options: SlackRuntimeOptions = {}): SlackRuntime {
         clearTimeout: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
         log: (line) => console.log(line),
         onEnvelope: app,
+        may,
         onState: (state) => {
           if (state.state !== last.state) since = new Date().toISOString();
           last = state;
@@ -133,6 +145,11 @@ export function runSlack(options: SlackRuntimeOptions = {}): SlackRuntime {
       if (box === "bot") clearBotTrouble();
       setPopupError(null);
       await this.reconcile();
+    },
+    async takeBack(used) {
+      const id = await appId();
+      if (id === null || (await owner().mayConnect(id, true)).may || await used()) return;
+      await owner().claim(id);
     },
     connection() {
       if (botTrouble !== null && last.state === "connected") return { state: "error", detail: botTrouble, since, token: "bot", popupError: null };

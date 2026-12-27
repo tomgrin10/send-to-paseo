@@ -1,6 +1,7 @@
 import { defineRpc } from "@getpaseo/plugin";
 import { SLACK_LIMITS, cleanName, createAppUrl, ownedName } from "./slack-setup/index.mjs";
 import { z } from "zod";
+import { SlackViaSchema, menuThere, type SlackVia } from "./slack-plugin";
 
 /**
  * Send a Slack message to Paseo: a Slack message shortcut, over Socket Mode, opens a pop-up and starts or messages an
@@ -387,6 +388,8 @@ export const getSlack = defineRpc({
     connection: SlackConnectionSchema,
     projects: z.array(SlackProjectOptionSchema),
     agents: z.array(SlackAgentOptionSchema),
+    /** The menu through Slack for Paseo; null: that plugin isn't there. */
+    via: SlackViaSchema.nullable().default(null),
   }),
 });
 
@@ -446,10 +449,11 @@ export function slackSetupSteps(
  * One app shows several machines, and another one may run an older plugin that doesn't send the newer fields. Missing
  * reads as null, "nothing to report"; compared with `=== null` as it came, it would show a warning or a broken link.
  */
-export function completeSlack<T extends { config: SlackConfig; connection: SlackConnection }>(data: T): T {
+export function completeSlack<T extends { config: SlackConfig; connection: SlackConnection; via?: SlackVia | null }>(data: T): T & { via: SlackVia | null } {
   const { config, connection } = data;
   return {
     ...data,
+    via: data.via ?? null,
     config: { ...config, appId: config.appId ?? null, teamName: config.teamName ?? null },
     connection: { ...connection, token: connection.token ?? null, popupError: connection.popupError ?? null },
   };
@@ -460,7 +464,10 @@ export function slackSetupOpen(
   config: Pick<SlackConfig, "appTokenPreview" | "botTokenPreview" | "ownerUserId" | "pendingClaim">,
   connection: Pick<SlackConnection, "token" | "popupError">,
   chosen: boolean | null,
+  via: SlackVia | null = null,
 ): boolean {
+  // Slack for Paseo has the menu: nothing here needs setting up.
+  if (menuThere(via)) return chosen ?? false;
   if (config.appTokenPreview === null || config.botTokenPreview === null || connection.token !== null) return true;
   return chosen ?? (connection.popupError !== null || (config.ownerUserId === null && config.pendingClaim === null));
 }
