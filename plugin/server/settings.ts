@@ -35,7 +35,7 @@ const SlackSettingsSchema = z.object({
   /** For people to read: the owner's Slack username and the workspace's domain, when Slack sent them. */
   ownerName: z.string().nullable().default(null),
   ownerTeamDomain: z.string().nullable().default(null),
-  /** The name for this person's Slack app ("Send to Paseo · alice"). Null: not chosen yet, suggest one from git. */
+  /** The name for this person's Slack app ("Send to Paseo (alice)"). Null: not chosen yet, suggest one from git. */
   appName: z.string().nullable().default(null),
   /** "How agents post to Slack": replaces the tool hint in the reply line. Null: the default hint. */
   postHint: z.string().nullable().default(null),

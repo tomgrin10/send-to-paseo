@@ -1042,23 +1042,27 @@ test("tokens are stored 0600 and an older settings.json without Slack keeps its 
 
 test("each teammate's app carries their name, within Slack's manifest limits", () => {
   const short = m.slackManifest("alice");
-  assert.equal(short.display_information.name, "Send to Paseo · alice");
-  assert.equal(short.features.bot_user.display_name, "Send to Paseo · alice");
-  assert.equal(short.features.shortcuts[0].name, "Send to Paseo · alice");
+  assert.equal(short.display_information.name, "Send to Paseo (alice)");
+  assert.equal(short.features.bot_user.display_name, "Send to Paseo (alice)");
+  assert.equal(short.features.shortcuts[0].name, "Send to Paseo (alice)");
   assert.equal(short.features.shortcuts[0].callback_id, "send_to_paseo");
-  // A longer name: the shortcut switches to "Paseo · <name>" to fit 24.
+  // A longer name: the shortcut switches to "Paseo (<name>)" to fit 24.
   const longer = m.slackAppNames("Alexandria");
-  assert.equal(longer.appName, "Send to Paseo · Alexandria");
-  assert.equal(longer.shortcutName, "Paseo · Alexandria");
+  assert.equal(longer.appName, "Send to Paseo (Alexandria)");
+  assert.equal(longer.shortcutName, "Paseo (Alexandria)");
   // Too long for anything: trimmed, never over a limit.
-  for (const name of ["Bartholomew-Maximilian Featherstonehaugh the Third", "x".repeat(80), "  a\tb\n c  ", "é".repeat(40)]) {
+  for (const name of ["Bartholomew-Maximilian Featherstonehaugh the Third", "x".repeat(80), "  a\tb\n c  ", "é".repeat(40), "a\u00b7b", "\u05e0\u05d5\u05e2\u05d4", "\ud83e\udd8a"]) {
     const n = m.slackAppNames(name);
     assert.ok(n.appName.length <= m.SLACK_LIMITS.appName, n.appName);
     assert.ok(n.botName.length <= m.SLACK_LIMITS.botDisplayName, n.botName);
     assert.ok(n.shortcutName.length <= m.SLACK_LIMITS.shortcutName, n.shortcutName);
     assert.doesNotMatch(n.appName + n.shortcutName, /[\t\n]|\s$/);
+    // Slack refused the whole manifest over the dot in "Send to Paseo \u00b7 alice" (2026-12-28), and does so for names in other alphabets.
+    for (const shown of Object.values(n)) assert.match(shown, /^[A-Za-z0-9 ._()-]+$/);
+    for (const shown of Object.values(n)) assert.equal(shown.includes("("), shown.endsWith(")"), shown);
   }
-  assert.equal(m.slackAppNames("  a\tb\n c  ").appName, "Send to Paseo · a b c");
+  assert.equal(m.slackAppNames("  a\tb\n c  ").appName, "Send to Paseo (a b c)");
+  assert.equal(m.slackAppNames("\u05e0\u05d5\u05e2\u05d4").shortcutName, "Send to Paseo", "nothing Slack takes is left: as with no name");
   // No name: plain "Send to Paseo" everywhere, and the same as the README's manifest.
   assert.deepEqual(m.slackAppNames(""), { appName: "Send to Paseo", botName: "Send to Paseo", shortcutName: "Send to Paseo" });
   assert.equal(m.slackManifestText(null), m.SLACK_MANIFEST_TEXT);
