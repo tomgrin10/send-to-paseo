@@ -5,7 +5,7 @@ import { ExternalLink, Icon } from "@getpaseo/plugin/client/ui";
 import React, { useRef, useState } from "react";
 import { ActivityIndicator, Pressable, Text, TextInput, View } from "react-native";
 import { BASE_NAME, pasteFailure, pasteSlackToken, slackCreateUrl, slackIconOffered, slackManifestText, slackSetupSteps, SLACK_ICON_URL, type SlackConfig, type SlackConnection, type SlackTokenBox } from "../shared/slack";
-import { appPages, explainSlackError, readToken } from "../shared/slack-setup/index.mjs";
+import { appPages, explainSlackError, nameNote, noNameAsk, readToken, slackName } from "../shared/slack-setup/index.mjs";
 import { SLACK_APP_ICON } from "./slack-app-icon";
 import { tabular, tint } from "./theme";
 
@@ -19,6 +19,8 @@ import { tabular, tint } from "./theme";
 
 type Styles = { body: object; muted: object; mono: object; row: object; input: object; tokenBox: object; primary: object; primaryText: object };
 type BoxState = { text: string; checking: boolean; trouble: { problem: string; fix: string; retry: boolean } | null };
+/** What to ask when Create is pressed without a name. */
+const ASK = noNameAsk(BASE_NAME);
 const EMPTY: BoxState = { text: "", checking: false, trouble: null };
 /** Characters arriving at once: a paste (or a password manager), not typing. */
 const PASTE = 12;
@@ -56,10 +58,10 @@ function TextButton({ label, accessibilityLabel, onPress, styles, inRow = false 
 }
 
 /**
- * Notices a press on what's inside without taking part in it: a click on the web (a keyboard's too), a touch on a phone.
- * If neither gets here, the icon waits for the first token.
+ * Notices a press on a link inside without taking part in it: the mouse button's release on the web, a touch on a phone.
+ * Not `onClick`: the link stops its click from coming this far. If neither gets here, the icon waits for the first token.
  */
-const passingPress = (seen: () => void) => ({ onClick: seen, onTouchEnd: seen }) as object;
+const passingPress = (seen: () => void) => ({ onMouseUp: seen, onTouchEnd: seen }) as object;
 
 function Link({ href, label, styles }: { href: string; label: string; styles: Styles }) {
   return <ExternalLink href={href} accessibilityLabel={label}><Text style={{ ...styles.body, textDecorationLine: "underline" }}>{label}</Text></ExternalLink>;
@@ -82,6 +84,8 @@ export function SlackSetup({ hostId, theme, compact, styles, config, connection,
   const [name, setName] = useState<string | null>(null);
   const [showManifest, setShowManifest] = useState(false);
   const [pressedCreate, setPressedCreate] = useState(false);
+  const [asking, setAsking] = useState(false);
+  const nameField = useRef<TextInput>(null);
   const [boxes, setBoxes] = useState<Record<SlackTokenBox, BoxState>>({ app: EMPTY, bot: EMPTY });
   const [shown, setShown] = useState<Partial<Record<"create" | "tokens" | "use", boolean>>>({});
   const [replacing, setReplacing] = useState<SlackTokenBox | null>(null);
@@ -89,6 +93,9 @@ export function SlackSetup({ hostId, theme, compact, styles, config, connection,
   const owner = name ?? config.appName;
   const pages = appPages(config.appId);
   const steps = slackSetupSteps(config, connection);
+  // Without a name Slack takes, Create asks first; never for an app that is already made.
+  const nameless = !steps.created && !slackName(owner);
+  const note = nameNote(BASE_NAME, owner);
   const saved = { app: config.appTokenPreview, bot: config.botTokenPreview };
 
   const set = (box: SlackTokenBox, next: Partial<BoxState>) => setBoxes((all) => ({ ...all, [box]: { ...all[box], ...next } }));
@@ -192,8 +199,9 @@ export function SlackSetup({ hostId, theme, compact, styles, config, connection,
         <View style={{ gap: 4 }}>
           <Text style={styles.muted}>Name on the app</Text>
           <View style={styles.row}>
-            <Text style={styles.body}>{`${BASE_NAME} ·`}</Text>
+            <Text style={styles.body}>{`${BASE_NAME} (`}</Text>
             <TextInput
+              ref={nameField}
               value={owner}
               onChangeText={setName}
               onBlur={() => { if (name !== null && name !== config.appName) saveName(name); }}
@@ -204,16 +212,42 @@ export function SlackSetup({ hostId, theme, compact, styles, config, connection,
               style={[styles.input, { flex: 1, maxWidth: 220 }]}
               accessibilityLabel="Name on the Slack app"
             />
+            <Text style={styles.body}>)</Text>
           </View>
+          {note === null ? null : <Text accessibilityLiveRegion="polite" style={styles.muted}>{note}</Text>}
         </View>
-        <View style={{ flexDirection: "row" }}>
-          {/* A real link, so it still works, or can be copied, where a script may not open a page. The press only passes by. */}
-          <View {...passingPress(() => setPressedCreate(true))}>
-            <ExternalLink href={slackCreateUrl(owner)} accessibilityLabel="Create your Slack app">
-              <View style={styles.primary}><Text style={styles.primaryText}>Create your Slack app ↗</Text></View>
-            </ExternalLink>
+        {nameless && asking ? (
+          <View accessibilityLiveRegion="polite" style={{ borderWidth: 1, borderColor: c.border, borderRadius: 6, padding: 12, gap: 10 }}>
+            <View style={{ gap: 2 }}>
+              <Text style={{ ...styles.body, fontWeight: "600" }}>{ASK.title}</Text>
+              <Text style={styles.muted}>{ASK.why}</Text>
+            </View>
+            <View style={[styles.row, { flexWrap: "wrap", columnGap: 16, rowGap: 10 }]}>
+              <Pressable accessibilityRole="button" accessibilityLabel={ASK.back} onPress={() => { setAsking(false); nameField.current?.focus(); }}>
+                <View style={styles.primary}><Text style={styles.primaryText}>{ASK.back}</Text></View>
+              </Pressable>
+              {/* The question goes a moment later: a phone opens the link only after the touch has ended. */}
+              <View {...passingPress(() => { setPressedCreate(true); setTimeout(() => setAsking(false), 600); })}>
+                <Link href={slackCreateUrl(owner)} label={ASK.create} styles={styles} />
+              </View>
+            </View>
           </View>
-        </View>
+        ) : (
+          <View style={{ flexDirection: "row" }}>
+            {nameless ? (
+              <Pressable accessibilityRole="button" accessibilityLabel="Create your Slack app" onPress={() => setAsking(true)}>
+                <View style={styles.primary}><Text style={styles.primaryText}>Create your Slack app ↗</Text></View>
+              </Pressable>
+            ) : (
+              // A real link, so it still works, or can be copied, where a script may not open a page. The press only passes by.
+              <View {...passingPress(() => setPressedCreate(true))}>
+                <ExternalLink href={slackCreateUrl(owner)} accessibilityLabel="Create your Slack app">
+                  <View style={styles.primary}><Text style={styles.primaryText}>Create your Slack app ↗</Text></View>
+                </ExternalLink>
+              </View>
+            )}
+          </View>
+        )}
         <Text style={styles.muted}>Slack opens with everything filled in. Pick your workspace, then press Next and Create.</Text>
         <TextButton label={showManifest ? "Hide the manifest" : "Copy the manifest instead"} onPress={() => setShowManifest(!showManifest)} styles={styles} />
         {showManifest ? (

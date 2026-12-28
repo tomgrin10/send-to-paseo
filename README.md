@@ -123,8 +123,8 @@ made here before keeps working until you turn it off in the Slack section; then 
 ### For teammates
 
 Each person sets up their own Slack app with their own Paseo; there is no shared app. Every installed app's shortcut
-shows in every member's message menu, so the manifest names your app and its shortcut after you ("Send to Paseo ·
-alice"). Anyone else who uses yours is told it's private.
+shows in every member's message menu, so the manifest names your app and its shortcut after you ("Send to Paseo
+(alice)"). Anyone else who uses yours is told it's private.
 
 ### If the agent can't post to Slack
 

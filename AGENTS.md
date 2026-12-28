@@ -338,8 +338,8 @@ One failure mode that has already cost time elsewhere in this codebase's lineage
    reads that and both older shapes (beta.1 with its Note line, beta.2's bare "Message:"). Names
    people read on Slack's side: each person makes their own app; `slack.appName` (suggested from the first word of
    `git config --global user.name`) names the app, bot and shortcut in the shown manifest (`slackAppNames`), within
-   Slack's manifest limits (35 / 80 / 24 characters; past 24 the shortcut becomes "Paseo · <name>", then the name is
-   trimmed), so two teammates' shortcuts in one message menu are told apart. Names
+   Slack's manifest limits (35 / 80 / 24 characters; past 24 the shortcut becomes "Paseo (<name>)", then the name is
+   trimmed) and only in characters Slack takes (it refused the whole manifest over a "·", 2026-12-28), so two teammates' shortcuts in one message menu are told apart. Names
    people read in Paseo (author,
    channel, team, owner) come from the shortcut payload itself (`message.user_profile`, `channel.name`, `team.domain`,
    the claimer's `username`), never from a `users:read` call; ids stay alongside for the agent and are the fallback.
