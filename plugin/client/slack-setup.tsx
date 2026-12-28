@@ -58,10 +58,10 @@ function TextButton({ label, accessibilityLabel, onPress, styles, inRow = false 
 }
 
 /**
- * Notices a press on what's inside without taking part in it: a click on the web (a keyboard's too), a touch on a phone.
- * If neither gets here, the icon waits for the first token.
+ * Notices a press on a link inside without taking part in it: the mouse button's release on the web, a touch on a phone.
+ * Not `onClick`: the link stops its click from coming this far. If neither gets here, the icon waits for the first token.
  */
-const passingPress = (seen: () => void) => ({ onClick: seen, onTouchEnd: seen }) as object;
+const passingPress = (seen: () => void) => ({ onMouseUp: seen, onTouchEnd: seen }) as object;
 
 function Link({ href, label, styles }: { href: string; label: string; styles: Styles }) {
   return <ExternalLink href={href} accessibilityLabel={label}><Text style={{ ...styles.body, textDecorationLine: "underline" }}>{label}</Text></ExternalLink>;
@@ -228,7 +228,7 @@ export function SlackSetup({ hostId, theme, compact, styles, config, connection,
               </Pressable>
               {/* The question goes a moment later: a phone opens the link only after the touch has ended. */}
               <View {...passingPress(() => { setPressedCreate(true); setTimeout(() => setAsking(false), 600); })}>
-                <Link href={slackCreateUrl(owner)} label={`${ASK.create} ↗`} styles={styles} />
+                <Link href={slackCreateUrl(owner)} label={ASK.create} styles={styles} />
               </View>
             </View>
           </View>
