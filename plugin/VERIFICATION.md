@@ -81,7 +81,7 @@ hint in each mode (an invented "acme-slack CLI"); blank meaning default; the car
 ## 2026-12-21 — a name on each person's Slack app
 
 `npm run verify` passed: 74 server checks, 80 node tests (34 of them `server/slack.test.mjs`). The new test pins the
-named manifest ("Send to Paseo · alice" for app, bot and shortcut; "Paseo · <name>" for a shortcut past 24
+named manifest ("Send to Paseo (alice)" for app, bot and shortcut; "Paseo (<name>)" for a shortcut past 24
 characters), Slack's limits (app name 35, bot display name 80, shortcut name 24, read from
 docs.slack.dev/reference/app-manifest on 2026-12-21) on long, whitespace-laden and non-ASCII names, the unnamed
 manifest equal to the README's, and the git `user.name` suggestion. callback_id stays `send_to_paseo`.
