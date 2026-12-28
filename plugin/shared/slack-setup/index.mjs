@@ -1,4 +1,4 @@
-// Vendored from paseo-plugin-kit v0.5.1-beta.4.1 (slack-setup/index.mjs). Do not edit; change the kit and run `paseo-kit vendor slack-setup <dir>`.
+// Vendored from paseo-plugin-kit v0.5.1-beta.4.2 (slack-setup/index.mjs). Do not edit; change the kit and run `paseo-kit vendor slack-setup <dir>`.
 /**
  * The pure parts of setting up a Slack app: the link that creates it, a name that fits, which token was pasted, the
  * app's own pages, and Slack's error codes in plain words. No imports, nothing calls Slack, and no text here ever
@@ -54,7 +54,7 @@ export function nameNote(product, name) {
 export function noNameAsk(product) {
   return {
     title: "Create it without a name?",
-    why: `Everyone in your Slack workspace sees this app. When a teammate makes one too, two apps called just "${product}" look the same, and it's easy to write to the wrong one.`,
+    why: `Everyone in your Slack workspace sees this app. When a teammate makes one too, two apps called just "${product}" look the same, and it's easy to pick the wrong one.`,
     back: "Add a name",
     create: "Create without a name",
   };
@@ -81,7 +81,7 @@ export function appPages(appId) {
 
 const FIND = {
   app: "Copy the App-level token (it starts with xapp-) from Basic Information → App-Level Tokens.",
-  bot: "Copy the Bot User OAuth Token (it starts with xoxb-) from OAuth & Permissions.",
+  bot: "Copy the Bot User OAuth Token (it starts with xoxb-) from Install App.",
 };
 const AGAIN = "Wait a moment, then try again.";
 
@@ -98,11 +98,11 @@ export function explainSlackError(code, tokenKind) {
     case "not_a_token": return { problem: "That isn't a Slack token.", fix: find };
     case "not_allowed_token_type": return { problem: "That's the wrong kind of token.", fix: find };
     case "invalid_auth": case "not_authed": return { problem: "Slack doesn't know this token.", fix: `It may be cut short. ${find}` };
-    case "token_revoked": case "token_expired": return { problem: "This token no longer works.", fix: app ? "Make a new one under Basic Information → App-Level Tokens." : "Reinstall the app to your workspace, then copy the new Bot User OAuth Token." };
-    case "account_inactive": return { problem: "The app was removed from the workspace.", fix: "Install it again, then copy the new Bot User OAuth Token." };
+    case "token_revoked": case "token_expired": return { problem: "This token no longer works.", fix: app ? "Make a new one under Basic Information → App-Level Tokens." : "Under Install App, install it again, then copy the new Bot User OAuth Token." };
+    case "account_inactive": return { problem: "The app was removed from the workspace.", fix: "Under Install App, install it again, then copy the new Bot User OAuth Token." };
     case "missing_scope": case "no_permission": return app
       ? { problem: "This token is missing the connections:write permission.", fix: "Make a new App-level token and add connections:write to it." }
-      : { problem: "The app is missing a permission.", fix: "Add the missing scopes under OAuth & Permissions, reinstall the app, then copy the new token." };
+      : { problem: "The app is missing a permission.", fix: "Add the missing scopes under OAuth & Permissions, install it again under Install App, then copy the new token." };
     case "access_denied": case "team_access_not_granted": case "app_not_approved": case "admin_approval_required": return { problem: "Your workspace hasn't approved the app.", fix: "Ask a workspace admin to approve it, then try again." };
     case "ratelimited": case "rate_limited": return { problem: "Slack is limiting requests.", fix: AGAIN };
     case "internal_error": case "fatal_error": case "service_unavailable": case "request_timeout": return { problem: "Slack is having trouble.", fix: AGAIN };

@@ -1279,7 +1279,7 @@ test("the whole setup against a stand-in Slack: two pastes connect it; a bot tok
   ws.message(shortcut());
   await waitFor(() => runtime.connection().state === "error");
   assert.equal(runtime.connection().token, "bot");
-  assert.match(runtime.connection().detail, /no longer works\. Reinstall/);
+  assert.match(runtime.connection().detail, /no longer works\. Under Install App/);
   assert.doesNotMatch(runtime.connection().detail, /xoxb-1/);
   // Slack takes the same token again (the app was approved or reinstated): pasted again, then on its own.
   await paste("bot", BOT);

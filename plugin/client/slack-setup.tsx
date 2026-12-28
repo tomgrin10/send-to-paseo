@@ -27,7 +27,7 @@ const PASTE = 12;
 
 const BOXES = {
   app: { name: "App-level token", hint: "xapp-…", where: "On Basic Information, under App-Level Tokens, generate a token with the scope connections:write, then copy it.", link: "Open Basic Information" },
-  bot: { name: "Bot token", hint: "xoxb-…", where: "On OAuth & Permissions, press Install to Workspace, then Allow, and copy the Bot User OAuth Token.", link: "Open OAuth & Permissions" },
+  bot: { name: "Bot token", hint: "xoxb-…", where: "On Install App, press Install, then Allow, and copy the Bot User OAuth Token.", link: "Open Install App" },
 } as const;
 
 /** One step. `open`: its content shows; a finished one is a single line that can be opened again. */
@@ -144,7 +144,7 @@ export function SlackSetup({ hostId, theme, compact, styles, config, connection,
         <View style={[styles.row, { justifyContent: "space-between", flexWrap: "wrap" }]}>
           <Text style={styles.body}>{copy.name}</Text>
           {/* Until the app's id is known this can only open the list of apps, so it says so. */}
-          <Link href={kind === "app" ? pages.appLevelTokens : pages.oauth} label={config.appId === null ? "Your Slack apps" : copy.link} styles={styles} />
+          <Link href={kind === "app" ? pages.appLevelTokens : pages.install} label={config.appId === null ? "Your Slack apps" : copy.link} styles={styles} />
         </View>
         <Text style={styles.muted}>{copy.where}</Text>
         <View style={[styles.row, { flexWrap: "wrap" }]}>

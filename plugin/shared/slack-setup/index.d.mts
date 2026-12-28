@@ -1,4 +1,4 @@
-// Vendored from paseo-plugin-kit v0.5.1-beta.4.1 (slack-setup/index.d.mts). Do not edit; change the kit and run `paseo-kit vendor slack-setup <dir>`.
+// Vendored from paseo-plugin-kit v0.5.1-beta.4.2 (slack-setup/index.d.mts). Do not edit; change the kit and run `paseo-kit vendor slack-setup <dir>`.
 /** Slack's limits on names in an app manifest, in characters. */
 export declare const SLACK_LIMITS: { readonly appName: 35; readonly botDisplayName: 80; readonly shortcutName: 24 };
 /** Slack's "create an app" page with `manifest` filled in. */
