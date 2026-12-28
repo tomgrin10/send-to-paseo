@@ -68,8 +68,8 @@ export const BASE_NAME = "Send to Paseo";
 
 /**
  * Each teammate makes their own app, and every installed app's shortcut shows in every member's message menu, so the
- * names carry the owner's name: "Send to Paseo · alice", and a shortcut that fits in 24 characters ("Send to Paseo ·
- * alice", else "Paseo · <name>").
+ * names carry the owner's name: "Send to Paseo (alice)", and a shortcut that fits in 24 characters ("Send to Paseo
+ * (alice)", else "Paseo (<name>)"). Slack refuses some characters, so only those it takes are kept (`slackName`).
  */
 export function slackAppNames(owner: string | null): { appName: string; botName: string; shortcutName: string } {
   const long = ownedName(BASE_NAME, owner, SLACK_LIMITS.botDisplayName);
@@ -364,7 +364,7 @@ export const SlackConfigSchema = z.object({
   ownerTeamId: z.string().nullable(),
   ownerName: z.string().nullable(),
   ownerTeamDomain: z.string().nullable(),
-  /** The name in the app's manifest ("Send to Paseo · alice"); "" for none. Suggested from git until saved. */
+  /** The name in the app's manifest ("Send to Paseo (alice)"); "" for none. Suggested from git until saved. */
   appName: z.string(),
   /** "How agents post to Slack"; "" when unset (the default tool hint). */
   postHint: z.string(),
