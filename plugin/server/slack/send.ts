@@ -199,6 +199,7 @@ export async function sendSlackToPaseo(input: SlackSendInput): Promise<void> {
       }
       const agent = await findSlackAgent(paseo as never, empty?.agentId ?? input.target);
       if (agent === null) throw new Error("That agent is archived or gone. Pick another one.");
+      // No `byPerson`: the prompt quotes a Slack message, usually someone else's words.
       if (!dryRun) await sendToExisting(paseo, sendMessage, agent.id, prompt);
       return { agentId: agent.id, workspaceLabel: agent.label, workspaceCreated: false, provider: "existing", modeId: null, dispatch: "main" as const, deepLink: buildAgentDeepLink({ serverId, agentId: agent.id }), agentTitle: agent.label };
     }
