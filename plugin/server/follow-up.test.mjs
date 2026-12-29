@@ -35,7 +35,7 @@ test("send messages the registering agent ahead of a newer main agent, and expli
     "./main-agent": { listWorkspaceAgents: async () => agents, selectMainAgent: all => all.find(a => a.title === "Main") ?? null, agentDisplayTitle: a => a.title, agentProvider: a => a.provider },
   });
   const request = { forge: "github", owner: "example", repo: "app", number: 1, prompt: "Fix conflicts", target: { kind: "existing", workspaceId: workspace.id } };
-  const sentOwner = await m.handleSend({ ...request, agentDispatch: "main", followUpAgentId: "registered" }); assert.equal(sentOwner.agentId, "registered"); assert.equal(sent[0].options.activeTurnBehavior, "steer"); assert.equal(created.length, 0);
+  const sentOwner = await m.handleSend({ ...request, agentDispatch: "main", followUpAgentId: "registered" }); assert.equal(sentOwner.agentId, "registered"); assert.equal(sent[0].options.activeTurnBehavior, "steer"); assert.match(sent[0].options.messageId, /^by-person:/, "a pull request send is the person's own words (says-who-wrote-it)"); assert.equal(created.length, 0);
   assert.equal(sentOwner.deliveryStatus, "queued"); assert.equal(sentOwner.guidance, receipt.guidance);
   receipt = undefined; rows = [{ turnId: "t-0", item: { type: "assistant_message" } }];
   const old = await m.handleSend({ ...request, agentDispatch: "main" });
