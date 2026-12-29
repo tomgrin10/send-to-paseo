@@ -101,7 +101,7 @@ Want one click? Turn on **Skip the pop-up**: the shortcut then sends straight to
    named after you. Pick your workspace, press **Next**, then **Create**. If you like, give the app its icon: the
    section links to the picture and to the page in Slack that takes it.
 2. Paste the app's two tokens: an **app-level token** with the scope `connections:write` (Basic Information → App-Level Tokens)
-   and the **Bot User OAuth Token** (OAuth & Permissions, after installing the app). Each is checked as you paste it, in
+   and the **Bot User OAuth Token** (Install App, right after installing the app). Each is checked as you paste it, in
    either box, and the second one connects. If your workspace requires admin approval for apps, installing sends your
    admins a request.
 3. Use the shortcut on any message and press **Use as me**, then press **Allow** in the Slack section in Paseo (the
