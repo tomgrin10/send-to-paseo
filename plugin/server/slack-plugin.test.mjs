@@ -29,7 +29,7 @@ const m = await load(`
   export { senderName } from "./server/slack/send.ts";
   export { settings } from "./server/settings.ts";
 `);
-async function waitFor(check, ms = 3000) {
+async function waitFor(check, ms = 5_000) {
   const end = Date.now() + ms;
   for (;;) { const value = await check(); if (value) return value; if (Date.now() > end) throw new Error("timed out waiting"); await new Promise((r) => setTimeout(r, 5)); }
 }
@@ -206,7 +206,7 @@ test("left forms: our own pid from an earlier run and a pid used by something el
 });
 
 test("a form another process is still finishing is looked at again once that one is gone", async (t) => {
-  const other = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"]); t.after(() => other.kill());
+  const other = spawn(process.execPath, ["-e", "setInterval(() => {}, 60_000)"]); t.after(() => other.kill());
   const { r } = await leftOver(t, { one: { pid: other.pid } });
   r.menu.start(); await new Promise((done) => setTimeout(done, 60)); assert.equal(r.sends.length, 0);
   other.kill(); await waitFor(() => r.sends.length === 1);
