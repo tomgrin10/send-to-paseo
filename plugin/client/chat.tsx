@@ -1,12 +1,13 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { Platform, Pressable, Text, View } from "react-native";
 import type { PluginClientContext, PluginTimelineItemProps } from "@getpaseo/plugin/client";
 import { ExternalLink, Icon, ScrollView } from "@getpaseo/plugin/client/ui";
 
 import { dispatchesForAgent, type RecentSend } from "../shared/contracts";
-import { PROVENANCE_CARD_KIND, ProvenanceSchema, TOOL_ROW_KIND, ToolRowSchema, bridgeToolRow, isBridgeStatusTool, provenance, type Provenance, type ToolRow } from "../shared/chat";
+import { PROVENANCE_CARD_KIND, ProvenanceSchema, TOOL_ROW_KIND, ToolRowSchema, bridgeToolRow, isBridgeStatusTool, personWords, provenance, type Provenance, type ToolRow } from "../shared/chat";
 import { routeLine, siteLabel } from "../shared/route";
 import { SLACK_CARD_KIND, SlackProvenanceSchema, slackProvenance, type SlackProvenance } from "../shared/slack";
+import { addCards, editorOf, onMeeting, type CardMessage, type CardState } from "./cards";
 import { raised } from "./theme";
 
 /** GitHub's mark (Octicons mark-github, MIT), drawn in the text colour. */
@@ -42,6 +43,17 @@ function nearest(sends: RecentSend[], at: Date, number: number): RecentSend | nu
   return best;
 }
 
+const nothing = () => () => {};
+/** A pointer that can hover finds the icons by pointing at the card. Anywhere else they are always there. */
+const hovers = () => Platform.OS === "web" && (globalThis as { matchMedia?: (query: string) => { matches: boolean } }).matchMedia?.("(hover: hover)").matches === true;
+
+/** What Edit Messages, when it is installed on this host, knows about the message behind a card. */
+function useEditing(hostId: string, message: CardMessage | null): { there: boolean; state: CardState } {
+  const editor = useSyncExternalStore(onMeeting, () => (message === null ? null : editorOf(hostId)));
+  const state = useSyncExternalStore(editor === null ? nothing : (listener) => editor.subscribe(listener), () => (editor === null || message === null ? null : editor.state(message.ids)));
+  return { there: editor !== null, state };
+}
+
 function ProvenanceCard({ item, theme, layout, host, agentId, timestamp, rpc }: PluginTimelineItemProps<Provenance> & { rpc: Rpc }) {
   const c = theme.colors;
   const card = item.data;
@@ -56,7 +68,22 @@ function ProvenanceCard({ item, theme, layout, host, agentId, timestamp, rpc }: 
   const site = siteLabel(card.site);
   const route = routeLine(card, send);
   const tight = layout.compact;
-  return <View style={{ alignSelf: tight ? "stretch" : "flex-end", width: "100%", maxWidth: 600, marginVertical: 4 }}>
+
+  const words = personWords(card);
+  const message: CardMessage | null = words === null ? null
+    : { agentId, ids: [card.messageId, card.clientMessageId].filter((id) => id !== undefined), words, sentAt: timestamp.getTime() };
+  const { there, state } = useEditing(host.id, message);
+  const [pointed, setPointed] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const shown = pointed || focused || tight || !hovers();
+  // Looked up again at every press: a reload of Edit Messages replaces it.
+  const icon = (name: string, label: string, press: "edit" | "takeBack") => (
+    <Pressable accessibilityRole="button" accessibilityLabel={label} hitSlop={4} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
+      onPress={() => { if (message !== null) editorOf(host.id)?.[press](message); }} style={{ padding: 4, opacity: shown ? 1 : 0 }}>
+      {(pressable) => <Icon name={name} size={16} color={(pressable as { hovered?: boolean }).hovered ? c.foreground : c.foregroundMuted} />}
+    </Pressable>
+  );
+  return <View onPointerEnter={() => setPointed(true)} onPointerLeave={() => setPointed(false)} style={{ alignSelf: tight ? "stretch" : "flex-end", width: "100%", maxWidth: 600, marginVertical: 4 }}>
     <View style={[{ borderRadius: 12, backgroundColor: c.surface1, overflow: "hidden" }, raised(c)]}>
       <View style={{ paddingHorizontal: 14, paddingTop: 11, paddingBottom: 10, gap: 3 }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
@@ -82,9 +109,15 @@ function ProvenanceCard({ item, theme, layout, host, agentId, timestamp, rpc }: 
         )}
       </View>
       <View style={{ borderTopWidth: 1, borderTopColor: c.border, paddingHorizontal: 14, paddingVertical: 10 }}>
-        <Text selectable style={{ color: c.foreground, fontSize: 14, lineHeight: 21 }}>{card.instruction}</Text>
+        <Text selectable style={{ color: state === null ? c.foreground : c.foregroundMuted, fontSize: 14, lineHeight: 21 }}>{card.instruction}</Text>
       </View>
-      <View style={{ flexDirection: "row", justifyContent: "flex-end", paddingHorizontal: 10, paddingBottom: 8 }}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingLeft: 14, paddingRight: 10, paddingBottom: 8 }}>
+        {state === null ? null : <Text style={{ color: c.foregroundMuted, fontSize: 13 }}>{state.kind === "edited" ? "Edited" : "Taken back"}</Text>}
+        {state?.kind === "taken-back" && state.undo ? (
+          <Pressable accessibilityRole="button" hitSlop={10} onPress={() => { if (message !== null) editorOf(host.id)?.undo(message.ids); }}><Text style={{ color: c.foreground, fontSize: 13, fontWeight: "600" }}>Undo</Text></Pressable>
+        ) : null}
+        <View style={{ flex: 1 }} />
+        {there && state?.kind !== "taken-back" ? <>{icon("Pencil", "Edit message", "edit")}{icon("Trash2", "Take back message", "takeBack")}</> : null}
         <Pressable accessibilityRole="button" aria-expanded={expanded} accessibilityLabel={expanded ? "Hide what the agent received" : "Show what the agent received"} onPress={() => setExpanded((value) => !value)} hitSlop={6}
           style={(state) => ({ flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6, borderWidth: 1, borderColor: c.border, backgroundColor: state.pressed ? c.surface2 : "transparent" })}>
           <Text style={{ color: c.foregroundMuted, fontSize: 12 }}>{expanded ? "Hide" : "What the agent got"}</Text>
@@ -201,12 +234,18 @@ export function contributeChat(client: PluginClientContext) {
   const rpc: Rpc = client.rpc.bind(client);
   const Card = (props: PluginTimelineItemProps<Provenance>) => <ProvenanceCard {...props} rpc={rpc} />;
   const removers = [
+    // Edit Messages reads the person's own words from here, and leaves the card in place after an edit.
+    addCards({
+      // Throws until there is a connection; the address is known without asking anyone.
+      hostId: () => { try { return client.paseo.agents.ref("this-host").address.serverId; } catch { return null; } },
+      words: personWords,
+    }),
     client.addTimelineTransformer({
       id: "send-to-paseo-provenance",
       query: { itemType: "user_message" },
       transform({ item }) {
         const card = provenance(item.text);
-        if (card !== null) return { items: [{ type: "plugin" as const, kind: PROVENANCE_CARD_KIND, version: 1, data: card }] };
+        if (card !== null) return { items: [{ type: "plugin" as const, kind: PROVENANCE_CARD_KIND, version: 1, data: { ...card, ...(item.messageId === undefined ? {} : { messageId: item.messageId }), ...(item.clientMessageId === undefined ? {} : { clientMessageId: item.clientMessageId }) } }] };
         const slack = slackProvenance(item.text);
         return slack === null ? undefined : { items: [{ type: "plugin" as const, kind: SLACK_CARD_KIND, version: 1, data: slack }] };
       },

@@ -1,8 +1,10 @@
 // node --test --experimental-strip-types shared/chat.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import { composePrompt } from "./contracts.ts";
-import { bridgeToolRow, isBridgeStatusTool, provenance } from "./chat.ts";
+import { bridgeToolRow, isBridgeStatusTool, personWords, provenance, ProvenanceSchema } from "./chat.ts";
 import { routeLine } from "./route.ts";
 import { lead, destination } from "./overview.ts";
 import { summaryAttention } from "./summary.ts";
@@ -42,6 +44,25 @@ test("stack siblings, merged branches and the degraded header", () => {
 test("ordinary messages are left alone", () => {
   assert.equal(provenance("Fix the test"), null);
   assert.equal(provenance("[Sent from Graphite — github/acme/x PR #1]\nno blank line"), null);
+});
+
+test("only a pull request send a person wrote has words to edit", () => {
+  const text = composePrompt({ ref, pr, prompt: "Add a column.\n\nKeep it small." });
+  assert.equal(personWords({ text, clientMessageId: "by-person:1" }), "Add a column.\n\nKeep it small.");
+  assert.equal(personWords({ text, clientMessageId: "0b7c" }), null, "an id that doesn't say a person wrote it");
+  assert.equal(personWords({ text }), null);
+  assert.equal(personWords({ text: "Fix the test", clientMessageId: "by-person:1" }), null, "drawn by Paseo, not as our card");
+});
+
+test("the card keeps the ids of its message, and history without them still draws", () => {
+  const card = provenance(composePrompt({ ref, pr, prompt: "x" }));
+  assert.deepEqual(ProvenanceSchema.parse({ ...card, messageId: "m1", clientMessageId: "by-person:1" }), { ...card, messageId: "m1", clientMessageId: "by-person:1" });
+  assert.deepEqual(ProvenanceSchema.parse(card), card);
+});
+
+test("client/cards.ts is Edit Messages' file, unchanged", async () => {
+  const file = await readFile(new URL("../client/cards.ts", import.meta.url));
+  assert.equal(createHash("sha256").update(file).digest("hex"), "db2c3d4ed16bfc1c4ef1f68432dd536e7afca0bd3e0074983f4e6fea2cef1efd");
 });
 
 test("route line names workspace, branch and dispatch", () => {
