@@ -61,7 +61,7 @@ export interface SlackSocketDeps {
 /** 1 s, 2 s, 4 s … capped at 60 s; reset by a `hello`. */
 export const BACKOFF_MS = [1_000, 2_000, 4_000, 8_000, 16_000, 30_000, 60_000] as const;
 const OPEN_TIMEOUT_MS = 10_000;
-export const HELD_ELSEWHERE = "Slack for Paseo uses this Slack app now, so this connection is off.";
+export const HELD_ELSEWHERE = "Paseo for Slack uses this Slack app now, so this connection is off.";
 export const UNREADABLE = "Couldn't read which plugin uses this Slack app.";
 /** Errors from `apps.connections.open` that no retry will fix. */
 const FATAL = new Set(["invalid_auth", "not_authed", "account_inactive", "token_revoked", "token_expired", "not_allowed_token_type", "missing_scope"]);

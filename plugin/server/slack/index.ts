@@ -26,7 +26,7 @@ export interface SlackRuntime {
   /** Slack just accepted this pasted token, even if it's the one already saved. */
   accepted(box: SlackTokenBox): Promise<void>;
   connection(): SlackConnection;
-  /** Someone turned this plugin's own app on, and Slack for Paseo, which had it, isn't using it any more. */
+  /** Someone turned this plugin's own app on, and Paseo for Slack, which had it, isn't using it any more. */
   takeBack(used: (app: string) => Promise<boolean>): Promise<void>;
   stop(): void;
 }
@@ -92,7 +92,7 @@ export function runSlack(options: SlackRuntimeOptions = {}): SlackRuntime {
   const appId = async () => { const { slack } = await settings.read(); return slack.appToken === null ? null : readToken(slack.appToken).appId; };
   // Read each time: tests move PASEO_HOME, and the record changes under us by design.
   const owner = () => new LineOwner({ directory: join(process.env.PASEO_HOME ?? join(homedir(), ".paseo"), "plugin-data", "slack-line"), me: "send-to-paseo" });
-  /** Slack for Paseo has this app, or that can't be read: said also while the switch is off, so nobody is told to delete an app in use. */
+  /** Paseo for Slack has this app, or that can't be read: said also while the switch is off, so nobody is told to delete an app in use. */
   const held = async (): Promise<{ detail: string | null; settled: boolean }> => {
     const id = await appId();
     if (id === null) return { detail: null, settled: false };

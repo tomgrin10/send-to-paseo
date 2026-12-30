@@ -179,7 +179,7 @@ export async function workspaceTarget(paseo: PaseoApi, workspaceId: string): Pro
   return { workspace, handle, agentId: selectMainAgent(agents, workspaceId)?.id ?? null };
 }
 
-/** The owner's name is only theirs: someone else who came through Slack for Paseo goes by what Slack called them. */
+/** The owner's name is only theirs: someone else who came through Paseo for Slack goes by what Slack called them. */
 export const senderName = ({ sender }: SlackSendInput, own: { ownerUserId: string | null; ownerName: string | null }): string | null =>
   sender === undefined || sender.user === own.ownerUserId ? own.ownerName : sender.name;
 

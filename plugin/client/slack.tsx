@@ -26,7 +26,7 @@ import { tint } from "./theme";
 /**
  * The Slack section of the settings screen: the setup (`slack-setup.tsx`) until it's connected, then on/off, connection
  * status, who owns the shortcut, the defaults the modal starts from and skip-the-modal.
- * When Slack for Paseo has the message menu, the same defaults apply and nothing here needs setting up; an app of this
+ * When Paseo for Slack has the message menu, the same defaults apply and nothing here needs setting up; an app of this
  * plugin's own that is still connected moves down to a row of its own, to be turned off.
  * Drawn with the screen's own styles and controls (passed in), so it looks like the rest of it.
  */
@@ -70,21 +70,21 @@ function connectionTone(connection: SlackConnection, enabled: boolean, theme: Pl
   return theme.colors.statusWarning;
 }
 
-/** What Slack for Paseo means for the menu, in a line. `own`: this plugin has an app of its own set up. */
+/** What Paseo for Slack means for the menu, in a line. `own`: this plugin has an app of its own set up. */
 export function viaText(via: SlackVia, own: boolean): string {
   switch (via) {
     case "works":
-      return "Works through the plugin Slack for Paseo";
+      return "Works through the plugin Paseo for Slack";
     case "permission":
-      return "The plugin Slack for Paseo has the message menu, but its Slack app needs one more permission. Its settings say how.";
+      return "The plugin Paseo for Slack has the message menu, but its Slack app needs one more permission. Its settings say how.";
     case "not-connected":
-      return "The plugin Slack for Paseo has the message menu, but it isn't connected to Slack right now. Its settings say why.";
+      return "The plugin Paseo for Slack has the message menu, but it isn't connected to Slack right now. Its settings say why.";
     case "not-chosen":
-      return `The plugin Slack for Paseo can have this menu too${own ? "" : ", so you don't need another Slack app"}. In its settings, choose Send to Paseo for the message menu.`;
+      return `The plugin Paseo for Slack can have this menu too${own ? "" : ", so you don't need another Slack app"}. In its settings, choose Send to Paseo for the message menu.`;
     case "not-set-up":
-      return `You also have the plugin Slack for Paseo. Set up your Slack app there, and this menu can use it${own ? " too" : " instead of one of its own"}.`;
+      return `You also have the plugin Paseo for Slack. Set up your Slack app there, and this menu can use it${own ? " too" : " instead of one of its own"}.`;
     case "unknown":
-      return "Couldn't ask the plugin Slack for Paseo whether it has this menu. Trying again.";
+      return "Couldn't ask the plugin Paseo for Slack whether it has this menu. Trying again.";
   }
 }
 
@@ -122,10 +122,10 @@ export function SlackSection<S extends Styles>({ hostId, theme, compact, styles,
   const { config, connection, projects, agents, via } = completeSlack(data);
   const there = menuThere(via);
   const hasTokens = config.appTokenPreview !== null && config.botTokenPreview !== null;
-  // While Slack for Paseo has the app, the switch is off, so one press asks for it back.
+  // While Paseo for Slack has the app, the switch is off, so one press asks for it back.
   const held = slackAppHeld(config, connection);
   const on = config.enabled && !held;
-  // Its own app can still be asked for while the menu also comes through Slack for Paseo.
+  // Its own app can still be asked for while the menu also comes through Paseo for Slack.
   const ownUsed = !there || on;
   const setupOpen = slackSetupOpen(config, connection, showSetup, via);
   const project = projects.find((entry) => entry.id === config.defaultProjectId) ?? null;

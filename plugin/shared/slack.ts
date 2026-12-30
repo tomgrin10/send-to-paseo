@@ -388,7 +388,7 @@ export const getSlack = defineRpc({
     connection: SlackConnectionSchema,
     projects: z.array(SlackProjectOptionSchema),
     agents: z.array(SlackAgentOptionSchema),
-    /** The menu through Slack for Paseo; null: that plugin isn't there. */
+    /** The menu through Paseo for Slack; null: that plugin isn't there. */
     via: SlackViaSchema.nullable().default(null),
   }),
 });
@@ -445,7 +445,7 @@ export function slackSetupSteps(
   };
 }
 
-/** With both tokens saved, "off" with a reason means Slack for Paseo has this app, or that this couldn't be read. */
+/** With both tokens saved, "off" with a reason means Paseo for Slack has this app, or that this couldn't be read. */
 export function slackAppHeld(config: Pick<SlackConfig, "appTokenPreview" | "botTokenPreview">, connection: Pick<SlackConnection, "state" | "detail">): boolean {
   return config.appTokenPreview !== null && config.botTokenPreview !== null && connection.state === "off" && connection.detail !== null;
 }
@@ -471,7 +471,7 @@ export function slackSetupOpen(
   chosen: boolean | null,
   via: SlackVia | null = null,
 ): boolean {
-  // Slack for Paseo has the menu: nothing here needs setting up.
+  // Paseo for Slack has the menu: nothing here needs setting up.
   if (menuThere(via)) return chosen ?? false;
   if (config.appTokenPreview === null || config.botTokenPreview === null || connection.token !== null) return true;
   return chosen ?? (connection.popupError !== null || (config.ownerUserId === null && config.pendingClaim === null));

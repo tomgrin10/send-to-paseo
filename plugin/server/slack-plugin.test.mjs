@@ -1,4 +1,4 @@
-// The message menu through Slack for Paseo (slack-menu-through-the-slack-plugin), and never two connections to one Slack
+// The message menu through Paseo for Slack (slack-menu-through-the-slack-plugin), and never two connections to one Slack
 // app (one-slack-app-one-connection). That plugin is a stand-in here: what it answers, by RPC. Nothing talks to
 // slack.com; every id, name and token is invented.
 import test from "node:test";
@@ -65,7 +65,7 @@ async function opened(r) {
   return (await waitFor(() => r.views("open")[0])).input.view;
 }
 
-test("without Slack for Paseo: one offer nobody takes, and no file, no second call, no setting", async (t) => {
+test("without Paseo for Slack: one offer nobody takes, and no file, no second call, no setting", async (t) => {
   const r = rig(t, { answers: { "slack.take": undefined, "slack.status": undefined } });
   r.menu.start();
   await waitFor(() => r.calls.length === 1);
@@ -229,7 +229,7 @@ test("before its app is taken, that plugin is asked now, and twice when it isn't
   r.answers["slack.status"] = () => { throw new Error("starting"); }; assert.equal(await r.menu.uses("A0EXAMPLE1"), true, "couldn't ask");
 });
 
-test("a pop-up Slack for Paseo can't open, and a send that fails, are said and recorded", async (t) => {
+test("a pop-up Paseo for Slack can't open, and a send that fails, are said and recorded", async (t) => {
   const r = rig(t, { send: async () => { throw new Error("That workspace is archived or gone."); } }), view = await opened(r);
   await r.menu.handle(submit(view)); await waitFor(() => r.failures.length === 1);
   assert.match(r.failures[0].error, /archived or gone/);
@@ -244,6 +244,7 @@ test("the settings say how the menu stands; a plugin that couldn't be asked is n
   assert.equal(await via({ menu: null }), "not-chosen");
   assert.equal(await via({ menu: null, connected: false }), "not-set-up");
   assert.equal(await via({ scopes: ["chat:write"] }), "permission");
+  assert.equal(await via({ scopes: [] }), "works", "a team's app behind a relay: Slack never says the permissions");
   assert.equal(await via({ state: "backoff" }), "not-connected");
   r.answers["slack.status"] = () => { throw new Error("starting"); }; assert.equal((await r.menu.status()).via, "unknown");
   r.answers["slack.status"] = () => ({ odd: true }); assert.equal((await r.menu.status()).via, "unknown");
@@ -262,7 +263,7 @@ test("the owner's name labels only the owner's instructions", () => {
 });
 
 // ---------------------------------------------------------------------------------------------------------------
-// Its own app, when that is the one Slack for Paseo has
+// Its own app, when that is the one Paseo for Slack has
 // ---------------------------------------------------------------------------------------------------------------
 const APP = "A0EXAMPLE1", APP_TOKEN = `xapp-1-${APP}-100-${"a".repeat(24)}`;
 async function own(t) {
@@ -289,7 +290,7 @@ test("no record: it connects and acks as before, and writes none", async (t) => 
   await waitFor(() => ws.sent.length === 1); assert.equal(existsSync(r.record), false);
 });
 
-test("the app is Slack for Paseo's: no connection; taken while connected: no ack, closed; a press takes it back only once it isn't used", async (t) => {
+test("the app is Paseo for Slack's: no connection; taken while connected: no ack, closed; a press takes it back only once it isn't used", async (t) => {
   const r = await own(t); await r.runtime.reconcile();
   const ws = await waitFor(() => r.sockets[0]); ws.message({ type: "hello" });
   await r.theirs.claim(APP);
@@ -306,7 +307,7 @@ test("the app is Slack for Paseo's: no connection; taken while connected: no ack
   assert.deepEqual(await r.theirs.read(APP), { state: "settled", owner: "send-to-paseo" });
 });
 
-test("turned off here while Slack for Paseo has the app: it says so, so nobody is told to delete an app in use", async (t) => {
+test("turned off here while Paseo for Slack has the app: it says so, so nobody is told to delete an app in use", async (t) => {
   const r = await own(t), saved = { appTokenPreview: "xapp-…", botTokenPreview: "xoxb-…" }, held = () => m.slackAppHeld(saved, r.runtime.connection());
   await m.settings.updateSlack({ enabled: false });
   await r.theirs.claim(APP); await r.runtime.reconcile();
@@ -316,7 +317,7 @@ test("turned off here while Slack for Paseo has the app: it says so, so nobody i
   assert.deepEqual([r.runtime.connection().state, r.runtime.connection().detail, held()], ["off", null, false]);
 });
 
-test("an app that is only being tried by Slack for Paseo stays on in the file", async (t) => {
+test("an app that is only being tried by Paseo for Slack stays on in the file", async (t) => {
   const r = await own(t); await r.theirs.claim(APP);
   await writeFile(join(r.record, `${APP}.json`), JSON.stringify({ version: 1, app: APP, owner: "slack", trial: { id: "t-1", from: "send-to-paseo", until: Date.now() + 60_000 }, at: Date.now() }));
   await r.runtime.reconcile(); await waitFor(() => r.runtime.connection().detail === m.HELD_ELSEWHERE);

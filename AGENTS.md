@@ -398,7 +398,7 @@ One failure mode that has already cost time elsewhere in this codebase's lineage
    (`listWorkspaceAgents`), and never print or search a null name. A pull request is offered one only when Follow-up tracks it
    there (`offeredWorkspaces`). Test: `server/projectless.test.mjs`.
 
-12. **Invariant: the Slack menu works through Slack for Paseo, and nothing changes without it
+12. **Invariant: the Slack menu works through Paseo for Slack, and nothing changes without it
    (slack-menu-through-the-slack-plugin).** That plugin (id `slack`) holds one Slack app for several plugins. `via-plugin.ts`
    offers the menu to it (`slack.take`: at start, again while Paseo can't be asked, and when it asks through
    `send-to-paseo.slack.offer`); the person chooses in its settings. Its calls (`send-to-paseo.slack.menu`) run the same
@@ -415,7 +415,7 @@ One failure mode that has already cost time elsewhere in this codebase's lineage
    connection, so two plugins on one app lose events to each other. `server/line-owner/` (copied from the Slack plugin, a
    change goes there first) reads who has the app before every connect and every ack; no record means it's ours, as before,
    and none is written. A record that can't be read: no connection, no ack. Turning the switch on takes the app back only
-   when Slack for Paseo isn't there (asked twice, as it may be reloading) or says it doesn't use it. Until then the switch
+   when Paseo for Slack isn't there (asked twice, as it may be reloading) or says it doesn't use it. Until then the switch
    shows off, also when it was turned off here before, and the card never says to delete that app (`slackAppHeld`, also when
    the record can't be read). Off is saved too once the app is that plugin's for good: 2.10.0 doesn't read the record. The
    check before an ack takes a moment, so a `disconnect` waits for the events before it.

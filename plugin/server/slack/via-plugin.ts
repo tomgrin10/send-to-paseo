@@ -10,7 +10,7 @@ import { recordFailedSlackSend, sendSlackToPaseo, slackTargets } from "./send";
 import { readSubmission } from "./views";
 
 /**
- * The message menu through Slack for Paseo (slack-menu-through-the-slack-plugin): the same `createSlackApp` as with an
+ * The message menu through Paseo for Slack (slack-menu-through-the-slack-plugin): the same `createSlackApp` as with an
  * app of its own, but Slack's payloads come in as a plugin RPC and the pop-ups go out as `slack.view`.
  *
  * Whoever presses is checked there: only its one person's payloads are passed on, so that person is the owner here. With
@@ -27,7 +27,7 @@ const LEFT_AFTER_MS = 10_000;
 const LEFT_AGAIN_MS = 30_000;
 /** A form is sent after a restart only while the person still expects it. */
 const TOO_OLD_MS = 15 * 60_000;
-/** Slack for Paseo says "try again" when an answer was late: the same message without a form isn't sent twice within this. */
+/** Paseo for Slack says "try again" when an answer was late: the same message without a form isn't sent twice within this. */
 const SAME_MESSAGE_MS = 2 * 60_000;
 /** "Not there" can be a reload: asked again after this before its app is taken. */
 const ABSENT_AGAIN_MS = 3_000;
@@ -134,7 +134,7 @@ export class MenuThroughPlugin {
       entry = await this.pending.save(call);
       this.finish(entry, after);
     };
-    // A late answer makes Slack for Paseo say "press the button again": the same pop-up is sent once.
+    // A late answer makes Paseo for Slack say "press the button again": the same pop-up is sent once.
     const saving = (view === null ? undefined : this.accepted.get(view)) ?? save();
     if (view !== null) this.accept(view, saving);
     try { await saving; } catch (error) { if (view !== null) this.accepted.delete(view); throw error; }

@@ -231,7 +231,7 @@ export default function contribute(server: PluginServerContext) {
   const slack = runSlack();
   void slack.reconcile().catch((error: unknown) => console.error("[send-to-paseo] Slack didn't start", String(error)));
 
-  // The same menu through Slack for Paseo, when that plugin is there and the person chose it there.
+  // The same menu through Paseo for Slack, when that plugin is there and the person chose it there.
   const menu = new MenuThroughPlugin({ invoke: invokePlugin });
   server.handle(slackMenu, (call) => menu.handle(call));
   server.handle(slackOffer, async () => { await menu.offer(); return {}; });
@@ -275,7 +275,7 @@ export default function contribute(server: PluginServerContext) {
     await settings.updateSlack(patch);
     if (enabled === true) await slack.takeBack((app) => menu.uses(app));
     await slack.reconcile();
-    // Read again: an app Slack for Paseo still uses is saved as off.
+    // Read again: an app Paseo for Slack still uses is saved as off.
     const next = await settings.read();
     const suggested = next.slack.appName === null ? appNameFromGitUser(await readGitUserName()) : null;
     return { config: slackConfig(next.slack, suggested), connection: slack.connection() };
