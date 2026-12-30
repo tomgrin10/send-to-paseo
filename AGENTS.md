@@ -396,6 +396,11 @@ One failure mode that has already cost time elsewhere in this codebase's lineage
    doesn't declare `projectless_workspaces` (`server/daemon.ts`). Never pass a null project id as a filter
    (`listWorkspaceAgents`), and never print or search a null name. A pull request is offered one only when Follow-up tracks it
    there (`offeredWorkspaces`). Test: `server/projectless.test.mjs`.
+12. **Invariant: Edit Messages works on our card, through its own file (edit-icons-on-the-card).** The pull request card replaces
+   Paseo's own row, so Edit Messages can't put its icons there. `client/cards.ts` is that plugin's file, copied unchanged (a test
+   holds its hash): never edit it here, take a new copy. Our card offers only the person's own words (`personWords`: a pull request
+   header and a `by-person:` id), so a Slack card never has the icons. Without Edit Messages, or with another version of the file,
+   the card is as it was. Look the editor up at every press; a reload of that plugin replaces it.
 
 There are no `setInterval`s in the plugin server, and there must not be: the rate-limit window
 is pruned lazily on each request precisely because a live timer in this subprocess is what hangs
@@ -505,7 +510,7 @@ the mock bridge.
 
 ```sh
 cd plugin
-npm run verify                           # typecheck + 74 server checks + 120 node tests (host-client, settings, deps, main-agent, follow-up, daemon-connection, daemon-endpoint, attention, slack) + 10 agent-tools/chat + 1 native-tools; never touches ~/.config/gh
+npm run verify                           # typecheck + server checks + node tests (host-client, settings, deps, main-agent, follow-up, daemon-connection, daemon-endpoint, attention, slack) + agent-tools/chat + native-tools; never touches ~/.config/gh
 paseo plugin reload send-to-paseo && paseo plugin ls   # needs PASEO_PASSWORD on an authed daemon
 paseo plugin logs send-to-paseo          # expect the three dependency self-check lines, no stack traces
 time paseo plugin reload send-to-paseo   # must finish in seconds, twice — proves no reload hang

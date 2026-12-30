@@ -30,6 +30,9 @@ export const ProvenanceSchema = z.object({
   degraded: z.boolean(),
   instruction: z.string(),
   text: z.string(),
+  /** The message behind the card, so Edit Messages can correct it. Absent in history without ids. */
+  messageId: z.string().optional(),
+  clientMessageId: z.string().optional(),
 });
 export type Provenance = z.infer<typeof ProvenanceSchema>;
 
@@ -89,6 +92,14 @@ export function provenance(text: string): Provenance | null {
     instruction: text.slice(split + 2).trim(),
     text,
   };
+}
+
+/**
+ * What the person wrote themselves, when the message is a pull request send of theirs; null for anything else. The id says
+ * who wrote it (`by-person:`, see server/send-message.ts): the header alone can be quoted by anyone.
+ */
+export function personWords(message: { text: string; clientMessageId?: string }): string | null {
+  return message.clientMessageId?.startsWith("by-person:") ? provenance(message.text)?.instruction ?? null : null;
 }
 
 export const ToolRowSchema = z.object({
