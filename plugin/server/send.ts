@@ -349,7 +349,7 @@ export async function handleSend(request: SendRequest): Promise<SendResponse> {
       dispatch = "main";
       if (!dryRun) {
         try {
-          const receipt = await sendToExisting(paseo, sendMessage, mainAgent.id, composedPrompt);
+          const receipt = await sendToExisting(paseo, sendMessage, mainAgent.id, composedPrompt, { byPerson: true });
           if (receipt && typeof receipt === "object") {
             const value = receipt as { deliveryStatus?: unknown; guidance?: unknown };
             delivery = {

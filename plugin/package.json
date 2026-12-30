@@ -1,7 +1,7 @@
 {
   "name": "send-to-paseo",
   "type": "module",
-  "version": "2.10.1-beta.0",
+  "version": "2.10.2-beta.0",
   "license": "MIT",
   "description": "Start a Paseo agent on the GitHub or Graphite pull request you're looking at.",
   "repository": {
@@ -51,7 +51,7 @@
     "@types/node": "^22.10.2",
     "@types/react": "~19.2.0",
     "esbuild": "^0.28.2",
-    "paseo-plugin-kit": "github:tomgrin10/paseo-plugin-kit#v0.5.1-beta.4.1",
+    "paseo-plugin-kit": "github:tomgrin10/paseo-plugin-kit#v0.5.1-beta.4.2",
     "react": "19.1.0",
     "react-native": "0.81.5",
     "typescript": "^5.9.3",

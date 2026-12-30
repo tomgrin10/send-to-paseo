@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { PluginHandlerContext } from "@getpaseo/plugin/server";
 import type { AgentMessageSender } from "./daemon";
 
@@ -80,12 +81,25 @@ export class AgentBusyError extends Error {
   }
 }
 
-/** Resolves with Paseo's receipt when the client returns one (`sendMessage`; the SDK's own `send` drops it). */
-export async function sendToExisting(paseo: PaseoApi, sendMessage: AgentMessageSender | undefined, agentId: string, text: string): Promise<unknown> {
+/**
+ * Resolves with Paseo's receipt when the client returns one (`sendMessage`; the SDK's own `send` drops it).
+ *
+ * `byPerson`: the message is what a person wrote here, so its id starts with `by-person:` (says-who-wrote-it). Paseo names
+ * nobody behind what a plugin sends, and Edit Messages reads the id to offer its icons on your own words. Never set it on a
+ * message that passes on someone else's words. Both tries below are one message, so they share the id.
+ */
+export async function sendToExisting(
+  paseo: PaseoApi,
+  sendMessage: AgentMessageSender | undefined,
+  agentId: string,
+  text: string,
+  { byPerson = false }: { byPerson?: boolean } = {},
+): Promise<unknown> {
   const agent = paseo.agents.ref(agentId);
+  const id = byPerson ? { messageId: `by-person:${randomUUID()}` } : {};
   // `PaseoAgentSendOptions` leaves activeTurnBehavior out, but the SDK passes it on.
   const send = (activeTurnBehavior: Behavior): Promise<unknown> =>
-    sendMessage ? sendMessage(agentId, text, { activeTurnBehavior }) : agent.send(text, { activeTurnBehavior } as never);
+    sendMessage ? sendMessage(agentId, text, { activeTurnBehavior, ...id }) : agent.send(text, { activeTurnBehavior, ...id } as never);
 
   const { behavior, busy } = await decide(agent, text);
   try {
