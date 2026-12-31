@@ -1,4 +1,4 @@
-import { chmod, mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { chmod, mkdir, open, readFile, rename } from "node:fs/promises";
 import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -9,7 +9,7 @@ import {
   RecentSendSchema,
   type RecentSend,
 } from "../shared/contracts";
-import { DEFAULT_REPLY_MODE, NEW_AGENT_TARGET, SlackClaimSchema, SlackReplyModeSchema, liveClaim, type SlackClaim } from "../shared/slack";
+import { SlackGoneSchema, keepsSlack, leaveSlack, sweepLeftFiles } from "./slack-gone";
 
 /**
  * The bridge's own state: the pairing token, the port, the default provider
@@ -19,43 +19,6 @@ import { DEFAULT_REPLY_MODE, NEW_AGENT_TARGET, SlackClaimSchema, SlackReplyModeS
  * `0600` inside a `0700` directory and is never logged, echoed into an error,
  * or included in a status payload. Only the explicit reveal RPC returns it.
  */
-
-/**
- * The Slack shortcut (`server/slack/`). Every field defaults, and the block itself defaults, so a settings.json from
- * before it existed still validates (a failed parse would regenerate the file and rotate the pairing token).
- * The two tokens are treated exactly like `token`: 0600, never logged, never returned (previews only).
- */
-const SlackSettingsSchema = z.object({
-  enabled: z.boolean().default(false),
-  appToken: z.string().nullable().default(null),
-  botToken: z.string().nullable().default(null),
-  /** The only Slack user whose shortcut sends; null until someone claims it. */
-  ownerUserId: z.string().nullable().default(null),
-  ownerTeamId: z.string().nullable().default(null),
-  /** For people to read: the owner's Slack username and the workspace's domain, when Slack sent them. */
-  ownerName: z.string().nullable().default(null),
-  ownerTeamDomain: z.string().nullable().default(null),
-  /** The name for this person's Slack app ("Send to Paseo (alice)"). Null: not chosen yet, suggest one from git. */
-  appName: z.string().nullable().default(null),
-  /** "How agents post to Slack": replaces the tool hint in the reply line. Null: the default hint. */
-  postHint: z.string().nullable().default(null),
-  /** The workspace's name, as Slack gave it when the bot token was checked. */
-  teamName: z.string().nullable().default(null),
-  /** A claim from Slack waiting for Allow in Paseo; never an owner by itself. */
-  pendingClaim: SlackClaimSchema.nullable().default(null),
-  /** `new` (a new agent in `defaultProjectId`) or an agent id. */
-  defaultTarget: z.string().default(NEW_AGENT_TARGET),
-  defaultProjectId: z.string().nullable().default(null),
-  replyMode: SlackReplyModeSchema.default(DEFAULT_REPLY_MODE),
-  skipModal: z.boolean().default(false),
-});
-export type SlackSettings = z.infer<typeof SlackSettingsSchema>;
-/** What a claim request did: you already own it, someone else does, yours is waiting, or someone else's is. */
-export type SlackClaimOutcome = "owner" | "owned" | "pending" | "pending-other";
-
-export function slackDefaults(): SlackSettings {
-  return SlackSettingsSchema.parse({});
-}
 
 const SettingsSchema = z.object({
   version: z.literal(1),
@@ -136,7 +99,8 @@ const SettingsSchema = z.object({
       }),
     )
     .default([]),
-  slack: SlackSettingsSchema.default(() => slackDefaults()),
+  /** The notice that sending from Slack is gone, for people who had it, until "Got it" (`slack-gone.ts`). Never a reason to fail the parse. */
+  slackGone: SlackGoneSchema.nullable().default(null).catch(null),
 });
 
 export type Settings = z.infer<typeof SettingsSchema>;
@@ -170,7 +134,7 @@ function defaults(): Settings {
     externalBridgeUrl: null,
     daemonPassword: null,
     additionalMachines: [],
-    slack: slackDefaults(),
+    slackGone: null,
   };
 }
 
@@ -198,9 +162,9 @@ async function load(): Promise<Settings> {
   let parsed: Settings | null = null;
   try {
     const raw = await readFile(filePath(), "utf8");
-    const result = SettingsSchema.safeParse(JSON.parse(raw));
+    const saved: unknown = JSON.parse(raw), result = SettingsSchema.safeParse(saved);
     if (result.success) {
-      parsed = result.data;
+      parsed = keepsSlack(saved) ? await withoutSlack(saved, result.data) : result.data;
     } else {
       // Never log the file contents; it holds the token.
       console.error("[send-to-paseo] settings failed validation; regenerating");
@@ -220,6 +184,23 @@ async function load(): Promise<Settings> {
   return parsed;
 }
 
+/**
+ * The first start after Slack left (slack-keys-are-deleted): the file was read whole and is valid, so it is saved again
+ * without the Slack keys. When that fails the old file stays as it was, everything works, and the next save or start
+ * takes them out.
+ */
+async function withoutSlack(saved: unknown, current: Settings): Promise<Settings> {
+  const next: Settings = { ...current, slackGone: await leaveSlack(saved, join(dataDir(), "..")) ?? current.slackGone };
+  try {
+    await persist(next);
+    await sweepLeftFiles(dataDir());
+    console.log("[send-to-paseo] sending from Slack is gone; its keys were deleted from the settings");
+  } catch (error) {
+    console.error("[send-to-paseo] couldn't delete the Slack keys yet:", (error as NodeJS.ErrnoException).code ?? "unknown");
+  }
+  return next;
+}
+
 /** Hears each saved history (`server/attention.ts`); a listener never fails a save. */
 let onRecent: ((recent: readonly RecentSend[]) => void) | null = null;
 export function observeRecentSends(listener: ((recent: readonly RecentSend[]) => void) | null): void { onRecent = listener; }
@@ -230,7 +211,9 @@ async function persist(settings: Settings): Promise<void> {
   await chmod(dir, 0o700).catch(() => undefined);
   const target = filePath();
   const temp = `${target}.${randomUUID()}.tmp`;
-  await writeFile(temp, JSON.stringify(settings, null, 2), { encoding: "utf8", mode: 0o600 });
+  // Synced before it takes the old file's place, so a power cut leaves one whole file or the other.
+  const file = await open(temp, "wx", 0o600);
+  try { await file.writeFile(JSON.stringify(settings, null, 2), "utf8"); await file.sync(); } finally { await file.close(); }
   await chmod(temp, 0o600);
   await rename(temp, target);
   cached = settings;
@@ -274,45 +257,15 @@ export const settings = {
       await persist({ ...current, recentSends });
     }),
 
-  /** Patches the Slack block only; the caller decides what changed. */
-  updateSlack: (patch: Partial<SlackSettings>): Promise<Settings> =>
-    serialize(async () => {
-      const current = await load();
-      const next: Settings = { ...current, slack: { ...current.slack, ...patch } };
-      await persist(next);
-      return next;
-    }),
-
   /**
-   * Someone in Slack asks to own the shortcut. Never makes an owner: it records one pending claim for Allow in Paseo.
-   * Serialized, so two people asking at once can't both be recorded, and a second asker never replaces a standing
-   * claim (it lapses after `SLACK_CLAIM_TTL_MS`).
+   * On an update the process before this one may save once more, with the keys it still had in memory. Looked at once,
+   * later: only a file that has them again is saved again.
    */
-  requestSlackClaim: (claim: Omit<SlackClaim, "requestedAt">, now = Date.now()): Promise<SlackClaimOutcome> =>
+  slackStaysGone: (): Promise<void> =>
     serialize(async () => {
       const current = await load();
-      const owner = current.slack.ownerUserId;
-      if (owner !== null) return owner === claim.userId ? "owner" : "owned";
-      const pending = liveClaim(current.slack.pendingClaim, now);
-      if (pending !== null) return pending.userId === claim.userId ? "pending" : "pending-other";
-      await persist({ ...current, slack: { ...current.slack, pendingClaim: { ...claim, requestedAt: new Date(now).toISOString() } } });
-      return "pending";
-    }),
-
-  /**
-   * Allow or Deny for the standing claim from `userId`. Allow makes that user the owner; both clear the claim. False
-   * when there is no such claim (answered already, lapsed, or someone else's).
-   */
-  answerSlackClaim: (userId: string, allow: boolean, now = Date.now()): Promise<boolean> =>
-    serialize(async () => {
-      const current = await load();
-      const pending = liveClaim(current.slack.pendingClaim, now);
-      if (pending === null || pending.userId !== userId || current.slack.ownerUserId !== null) return false;
-      const slack = allow
-        ? { ...current.slack, pendingClaim: null, ownerUserId: pending.userId, ownerTeamId: pending.teamId, ownerName: pending.name, ownerTeamDomain: pending.teamDomain }
-        : { ...current.slack, pendingClaim: null };
-      await persist({ ...current, slack });
-      return true;
+      const saved = await readFile(filePath(), "utf8").then((raw) => JSON.parse(raw) as unknown).catch(() => null);
+      if (keepsSlack(saved)) await persist(current);
     }),
 
   clearRecentSends: (): Promise<number> =>

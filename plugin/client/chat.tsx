@@ -6,7 +6,7 @@ import { ExternalLink, Icon, ScrollView } from "@getpaseo/plugin/client/ui";
 import { dispatchesForAgent, type RecentSend } from "../shared/contracts";
 import { PROVENANCE_CARD_KIND, ProvenanceSchema, TOOL_ROW_KIND, ToolRowSchema, bridgeToolRow, isBridgeStatusTool, personWords, provenance, type Provenance, type ToolRow } from "../shared/chat";
 import { routeLine, siteLabel } from "../shared/route";
-import { SLACK_CARD_KIND, SlackProvenanceSchema, slackProvenance, type SlackProvenance } from "../shared/slack";
+import { SLACK_CARD_KIND, SlackProvenanceSchema, slackProvenance, type SlackProvenance } from "../shared/slack-card";
 import { addCards, editorOf, onMeeting, type CardMessage, type CardState } from "./cards";
 import { raised } from "./theme";
 

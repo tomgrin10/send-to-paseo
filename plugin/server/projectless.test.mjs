@@ -60,10 +60,10 @@ async function load(host) {
   const stubs = {
     "daemon-password": { resolveDaemonPassword: async () => undefined },
     gh: { ...Object.fromEntries(["lookupPr"].map(k => [k, async () => ({ pr: { number: 7, title: "Fixture", headBranch: "other", baseBranch: "main", state: "OPEN", url: "https://github.com/example/app/pull/7" }, outage: null })])) },
-    settings: { settings: { read: async () => ({ agentDispatch: "main", slack: { ownerName: "alice", postHint: null, defaultProjectId: null } }), recordSend: async () => {} } },
+    settings: { settings: { read: async () => ({ agentDispatch: "main" }), recordSend: async () => {} } },
   };
   const b = await build({
-    stdin: { contents: `export * from "./server/daemon.ts"; export { slackTargets, sendSlackToPaseo } from "./server/slack/send.ts"; export { handleSend } from "./server/send.ts"; export { offeredWorkspaces } from "./server/resolve.ts";`, resolveDir: process.cwd(), loader: "ts" },
+    stdin: { contents: `export * from "./server/daemon.ts"; export { handleSend } from "./server/send.ts"; export { offeredWorkspaces } from "./server/resolve.ts";`, resolveDir: process.cwd(), loader: "ts" },
     bundle: true, write: false, platform: "node", format: "cjs", packages: "external",
     plugins: [{ name: "fixture", setup(x) { x.onResolve({ filter: /^\./ }, args => { const name = args.path.split("/").at(-1); return Object.hasOwn(stubs, name) ? { path: "fixture:" + name, external: true } : undefined; }); } }],
   });
@@ -72,20 +72,6 @@ async function load(host) {
   new Function("require", "module", "exports", b.outputFiles[0].text)(require, module, module.exports);
   return module.exports;
 }
-const slack = target => ({ target, projectId: null, instruction: "Look into this", replyMode: "none", permalink: null, ref: { channelId: "C0EXAMPLE", channelName: "acme-ops", ts: "1.2", text: "It broke", files: [] } });
-
-test("Slack lists workspaces without a project, and sends to their agent", async () => {
-  const host = paseoHost(); const m = await load(host);
-  try {
-    let options; await m.slackTargets(o => { options = o; });
-    const rows = [...options.targets.rows.values()].map(r => [r.label, r.value, r.detail]);
-    assert.deepEqual(rows, [["App work", "a-app", "Main"], ["Loose notes", "a-loose", "Main"], ["Empty one", "workspace:w-empty", "No agent yet: starts one here"]]);
-    await m.sendSlackToPaseo(slack("a-loose"));
-    await m.sendSlackToPaseo(slack("workspace:w-loose"));
-    assert.deepEqual(host.sent, ["a-loose", "a-loose"]);
-  } finally { await m.closeDaemon(); }
-});
-
 test("a pull request offers the Follow-up owner's workspace without a project, and no other one", async () => {
   const all = [workspace("w-app", "App work", "p"), workspace("w-loose", "Loose notes", null), workspace("w-empty", "Empty one", null), { ...workspace("w-old", "Old", null), archivingAt: "2026-12-01T10:00:00Z" }];
   const m = await load(paseoHost());

@@ -39,11 +39,30 @@ function Step({ n, done, title, children, colors }: { n: number; done: boolean; 
   );
 }
 
+const PASEO_FOR_SLACK_URL = "https://paseo.sh/plugins/tomgrin10/slack";
+
+/** Until "Got it", for whoever had a Slack app here. An app that somebody else uses now is never offered for deletion. */
+function SlackGoneNotice({ deleteAt, colors, compact, onGotIt }: { deleteAt: string | null; colors: Colors; compact: boolean; onGotIt: () => void }) {
+  const text = { color: colors.foregroundMuted, fontSize: 13, lineHeight: 19 } as const, link = { color: colors.foreground, fontSize: 13, textDecorationLine: "underline" } as const;
+  return (
+    <View testID="send-to-paseo-slack-gone" style={[{ borderRadius: 12, backgroundColor: colors.surface1, padding: compact ? 14 : 18, gap: 10 }, raised(colors)]}>
+      <Text accessibilityRole="header" style={{ color: colors.foreground, fontSize: 15, fontWeight: "600" }}>Sending from Slack is gone</Text>
+      <Text style={[text, { maxWidth: 620 }]}>To hand a Slack message to an agent, forward it to the Paseo app from the plugin Paseo for Slack. The Slack keys kept here were deleted.</Text>
+      {deleteAt === null ? null : <Text style={[text, { maxWidth: 620 }]}>Your old Slack app doesn't work any more. You can delete it at Slack.</Text>}
+      <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", columnGap: 16, rowGap: 10, marginTop: 2 }}>
+        <GhostButton label="Got it" onPress={onGotIt} colors={colors} />
+        <ExternalLink href={PASEO_FOR_SLACK_URL} accessibilityLabel="Open Paseo for Slack"><Text style={link}>Get Paseo for Slack</Text></ExternalLink>
+        {deleteAt === null ? null : <ExternalLink href={deleteAt} accessibilityLabel="Open your old app's page at Slack"><Text style={link}>{deleteAt.endsWith("/apps") ? "Your Slack apps" : "Open the old app's page"}</Text></ExternalLink>}
+      </View>
+    </View>
+  );
+}
+
 /**
  * Status first: one sentence that says whether sending works and what comes
  * next, then either the three pairing steps (first run) or the send history.
  */
-export function Overview({ status, sends, colors, compact, onCopyToken, onToggleDetails, detailsOpen, onOpenAgent, onClear }: {
+export function Overview({ status, sends, colors, compact, onCopyToken, onToggleDetails, detailsOpen, onOpenAgent, onClear, slackGone, onSlackGoneRead }: {
   status: BridgeStatus;
   sends: RecentSend[];
   colors: Colors;
@@ -53,6 +72,8 @@ export function Overview({ status, sends, colors, compact, onCopyToken, onToggle
   detailsOpen: boolean;
   onOpenAgent: ((agentId: string) => void) | null;
   onClear: () => void;
+  slackGone: { deleteAt: string | null } | null;
+  onSlackGoneRead: () => void;
 }) {
   const head = lead(status, sends);
   const tone = head.kind === "down" ? colors.statusDanger : head.kind === "setup" ? colors.statusWarning : colors.foreground;
@@ -76,6 +97,8 @@ export function Overview({ status, sends, colors, compact, onCopyToken, onToggle
           </Pressable>
         </View>
       </View>
+
+      {slackGone === null ? null : <SlackGoneNotice deleteAt={slackGone.deleteAt} colors={colors} compact={compact} onGotIt={onSlackGoneRead} />}
 
       {head.kind === "setup" ? (
         <View style={[{ borderRadius: 12, backgroundColor: colors.surface1, padding: compact ? 14 : 18, gap: 16 }, raised(colors)]}>
