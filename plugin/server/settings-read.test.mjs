@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const require = createRequire(import.meta.url), fs = require("node:fs/promises");
-const bundle = await build({ stdin: { contents: `export * from "./server/settings.ts"; export * from "./server/bridge.ts";`, resolveDir: process.cwd(), loader: "ts" }, bundle: true, write: false, platform: "node", format: "cjs", packages: "external" });
+const bundle = await build({ stdin: { contents: `export * from "./server/settings.ts"; export * from "./server/bridge.ts"; export * from "./server/slack/index.ts";`, resolveDir: process.cwd(), loader: "ts" }, bundle: true, write: false, platform: "node", format: "cjs", packages: "external" });
 const code = bundle.outputFiles[0].text.replace("START_AGAIN_MS = 15e3", "START_AGAIN_MS = 60");
 assert.match(code, /START_AGAIN_MS = 60;/);
 const start = () => { const module = { exports: {} }; new Function("require", "module", "exports", code)(require, module, module.exports); return module.exports; };
@@ -69,4 +69,17 @@ test("the bridge waits for its settings instead of starting on the default port,
   const preflight = async (id) => (await fetch(`http://127.0.0.1:${port}/v1/ping`, { method: "OPTIONS", headers: { origin: `chrome-extension://${id}` } })).status;
   assert.deepEqual([await preflight("abc"), await preflight("other")], [204, 403]);
   assert.equal(await h.text().then((text) => JSON.parse(text).token), "keep-me");
+});
+
+test("Slack that couldn't start with unreadable settings starts once the bridge runs, and only then", async (t) => {
+  quiet(t); let tries = 0, broken = true;
+  const { bridgeRuns } = start().startSlack({ reconcile: async () => { tries += 1; if (broken) throw new Error("couldn't read"); } });
+  await new Promise(setImmediate);
+  broken = false;
+  bridgeRuns();
+  await new Promise(setImmediate);
+  assert.equal(tries, 2);
+  bridgeRuns();
+  await new Promise(setImmediate);
+  assert.equal(tries, 2, "a bridge that restarts later doesn't start Slack again");
 });

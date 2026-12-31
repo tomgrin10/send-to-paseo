@@ -144,3 +144,20 @@ export function runSlack(options: SlackRuntimeOptions = {}): SlackRuntime {
     },
   };
 }
+
+/**
+ * Slack's first start. When the settings couldn't be read then (unread-is-not-empty), it starts as soon as the bridge,
+ * which tries again by itself, is running; the two read the same file.
+ */
+export function startSlack(slack: Pick<SlackRuntime, "reconcile">): { bridgeRuns: () => void } {
+  let waits = false;
+  const start = () => {
+    waits = false;
+    slack.reconcile().catch((error: unknown) => {
+      waits = true;
+      console.error("[send-to-paseo] Slack didn't start", String(error));
+    });
+  };
+  start();
+  return { bridgeRuns: () => { if (waits) start(); } };
+}

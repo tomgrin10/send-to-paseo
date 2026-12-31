@@ -42,7 +42,7 @@ import { appNameFromGitUser, getSlack, liveClaim, pasteSlackToken, updateSlack, 
 import { cleanName, readToken } from "./shared/slack-setup/index.mjs";
 import { pasteToken } from "./server/slack/setup";
 import { readGitUserName } from "./server/git";
-import { runSlack } from "./server/slack/index";
+import { runSlack, startSlack } from "./server/slack/index";
 import { listSlackAgents, listSlackProjects } from "./server/slack/send";
 import { previewToken, type Settings } from "./server/settings";
 import { withPaseo } from "./server/daemon";
@@ -87,7 +87,6 @@ export default function contribute(server: PluginServerContext) {
   // A failed send also shows in Follow-up's Needs you when Follow-up is there; only then does the red dot go.
   const attention = sendAttention(invokePlugin, undefined, () => void summary.changed());
   serveFeed(server, summaryFeed, summary, async (input) => requireServerTarget((input as { serverId: string }).serverId));
-  observeBridgeState(() => void summary.changed());
   observeRecentSends((recent) => { attention.observe(recent); void summary.changed(); });
   void settings.read().then((current) => attention.observe(current.recentSends), () => undefined);
   const removeTools = contributeAgentTools(server);
@@ -227,7 +226,11 @@ export default function contribute(server: PluginServerContext) {
 
   // The Slack shortcut: off by default, independent of the bridge and of pairing.
   const slack = runSlack();
-  void slack.reconcile().catch((error: unknown) => console.error("[send-to-paseo] Slack didn't start", String(error)));
+  const firstStart = startSlack(slack);
+  observeBridgeState(() => {
+    void summary.changed();
+    if (bridgeState() === "running") firstStart.bridgeRuns();
+  });
 
   server.handle(getSlack, async ({ serverId }) => {
     await requireServerTarget(serverId);

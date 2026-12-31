@@ -404,7 +404,8 @@ One failure mode that has already cost time elsewhere in this codebase's lineage
 13. **Invariant: settings that can't be read are never replaced (unread-is-not-empty).** Only a missing file (`ENOENT`) means
    "no settings yet". Any other read error is tried again for about a second, then thrown with nothing written
    (`readSaved` in `server/settings.ts`): new settings in the file's place would rotate the pairing token and drop every
-   added machine. The bridge then doesn't start on the default port; it says why and tries again every 15 seconds. A file
+   added machine. The bridge then doesn't start on the default port; it says why and tries again every 15 seconds, and Slack
+   starts with it (`startSlack`). A file
    that was read and is invalid is still replaced. Regression: `server/settings-read.test.mjs`.
 
 There are no `setInterval`s in the plugin server, and there must not be: the rate-limit window
