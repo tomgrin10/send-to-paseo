@@ -111,6 +111,7 @@ Want one click? Turn on **Skip the pop-up**: the shortcut then sends straight to
 
 The plugin connects to Slack from your machine (Socket Mode), so Slack never needs a public address for it. The app
 asks for one Slack permission, `commands`. Tokens stay in the plugin's own settings file and show only as previews.
+If you also use the plugin Paseo for Slack, give each of the two its own Slack app.
 
 Only the person you allow can use your shortcut. A request from Slack never makes an owner by itself, so a colleague
 who finds the shortcut first can't start agents on your machine: you'd see their request in Paseo and press
