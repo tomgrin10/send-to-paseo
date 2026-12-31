@@ -157,12 +157,33 @@ function serialize<T>(work: () => Promise<T>): Promise<T> {
 /** In-memory copy so the hot auth path never touches the filesystem. */
 let cached: Settings | null = null;
 
+/** How long to wait before each new try at a file that is there and can't be read. */
+const READ_AGAIN_MS = [50, 200, 750];
+
+/**
+ * The saved file's text, or null when there is none yet. Any other error (too many open files, a disk that hiccups, no
+ * permission) is thrown after a few tries and nothing is written: the file still holds the pairing token, and new
+ * settings in its place would unpair the browser and drop every machine (unread-is-not-empty).
+ */
+async function readSaved(): Promise<string | null> {
+  for (let tries = 0; ; tries += 1) {
+    try {
+      return await readFile(filePath(), "utf8");
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code ?? "unknown", wait = READ_AGAIN_MS[tries];
+      if (code === "ENOENT") return null;
+      if (wait === undefined) throw new Error(`Send to Paseo couldn't read its settings (${code}). They were left as they are.`);
+      await new Promise((done) => setTimeout(done, wait));
+    }
+  }
+}
+
 async function load(): Promise<Settings> {
   if (cached !== null) return cached;
   await sweepLeftFiles(dataDir());
   let parsed: Settings | null = null;
-  try {
-    const raw = await readFile(filePath(), "utf8");
+  const raw = await readSaved();
+  if (raw !== null) try {
     const saved: unknown = JSON.parse(raw), result = SettingsSchema.safeParse(saved);
     if (result.success) {
       parsed = keepsSlack(saved) ? await withoutSlack(saved, result.data) : result.data;
@@ -170,11 +191,8 @@ async function load(): Promise<Settings> {
       // Never log the file contents; it holds the token.
       console.error("[send-to-paseo] settings failed validation; regenerating");
     }
-  } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code;
-    if (code !== "ENOENT") {
-      console.error("[send-to-paseo] could not read settings; regenerating", code ?? "unknown");
-    }
+  } catch {
+    console.error("[send-to-paseo] settings aren't valid JSON; regenerating");
   }
   if (parsed === null) {
     parsed = defaults();
