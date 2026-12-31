@@ -146,10 +146,11 @@ export function runSlack(options: SlackRuntimeOptions = {}): SlackRuntime {
 }
 
 /**
- * Slack's first start. When the settings couldn't be read then (unread-is-not-empty), it starts as soon as the bridge,
- * which tries again by itself, is running; the two read the same file.
+ * Slack's first start. When the settings couldn't be read then (unread-is-not-empty), it's tried again whenever the bridge
+ * changes its state: the bridge tries again by itself and reads the same file. Slack doesn't need the bridge, so a taken
+ * port ("failed") counts too. Without a start that waits, `tryAgain` does nothing.
  */
-export function startSlack(slack: Pick<SlackRuntime, "reconcile">): { bridgeRuns: () => void } {
+export function startSlack(slack: Pick<SlackRuntime, "reconcile">): { tryAgain: () => void } {
   let waits = false;
   const start = () => {
     waits = false;
@@ -159,5 +160,5 @@ export function startSlack(slack: Pick<SlackRuntime, "reconcile">): { bridgeRuns
     });
   };
   start();
-  return { bridgeRuns: () => { if (waits) start(); } };
+  return { tryAgain: () => { if (waits) start(); } };
 }

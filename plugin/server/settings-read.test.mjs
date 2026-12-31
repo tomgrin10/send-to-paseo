@@ -71,15 +71,29 @@ test("the bridge waits for its settings instead of starting on the default port,
   assert.equal(await h.text().then((text) => JSON.parse(text).token), "keep-me");
 });
 
-test("Slack that couldn't start with unreadable settings starts once the bridge runs, and only then", async (t) => {
+test("Slack that couldn't start with unreadable settings starts at the next change of the bridge, once", async (t) => {
   quiet(t); let tries = 0, broken = true;
-  const { bridgeRuns } = start().startSlack({ reconcile: async () => { tries += 1; if (broken) throw new Error("couldn't read"); } });
+  const { tryAgain } = start().startSlack({ reconcile: async () => { tries += 1; if (broken) throw new Error("couldn't read"); } });
   await new Promise(setImmediate);
   broken = false;
-  bridgeRuns();
+  tryAgain();
   await new Promise(setImmediate);
   assert.equal(tries, 2);
-  bridgeRuns();
+  tryAgain();
   await new Promise(setImmediate);
-  assert.equal(tries, 2, "a bridge that restarts later doesn't start Slack again");
+  assert.equal(tries, 2, "a later change doesn't start Slack again");
+});
+
+test("Slack also starts when the settings can be read again but the bridge's port is taken", async (t) => {
+  quiet(t); const busy = createServer(); await new Promise((done) => busy.listen(0, "127.0.0.1", done));
+  const h = await home(saved(busy.address().port)); let broken = true; failing(t, h.file, "EIO", () => broken);
+  const plugin = start(); let started = 0, arrived; const slackStarts = new Promise((done) => { arrived = done; });
+  const { tryAgain } = plugin.startSlack({ reconcile: async () => { await plugin.settings.read(); started += 1; arrived(); } });
+  const failed = new Promise((done) => { plugin.observeBridgeState(() => { tryAgain(); if (plugin.bridgeState() === "failed") done(); }); });
+  const stop = plugin.runBridge(), awake = setInterval(() => {}, 1_000);
+  t.after(async () => { clearInterval(awake); await stop(); busy.close(); });
+  await failed;
+  broken = false;
+  await slackStarts;
+  assert.equal(started, 1);
 });

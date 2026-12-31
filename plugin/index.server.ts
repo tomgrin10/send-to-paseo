@@ -229,7 +229,7 @@ export default function contribute(server: PluginServerContext) {
   const firstStart = startSlack(slack);
   observeBridgeState(() => {
     void summary.changed();
-    if (bridgeState() === "running") firstStart.bridgeRuns();
+    firstStart.tryAgain();
   });
 
   server.handle(getSlack, async ({ serverId }) => {
