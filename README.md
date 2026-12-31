@@ -122,6 +122,8 @@ If you have the plugin Paseo for Slack, you don't need a second Slack app: in th
 for the message menu. The menu, the form and your defaults stay the same, and there's nothing to set up here. An app you
 made here before keeps working until you turn it off in the Slack section; then you can delete it in Slack.
 
+Sending through Paseo for Slack is new and has only been tested against a simulated Slack so far.
+
 ### For teammates
 
 A team can share one app with the plugin Paseo for Slack: each person's menu goes to their own Paseo. Without it, each
