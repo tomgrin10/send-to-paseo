@@ -22,6 +22,8 @@ Choose a workspace, start a new agent or continue with an existing one, and send
   **Conflict** beside the label, a small blue dot while an agent works, nothing while you wait.
 - From Slack, too: send a Slack message to an agent from the message's menu, and it answers in the thread
   as you. Optional and off by default; it works without the Chrome extension.
+- With [Changed my mind](https://paseo.sh/plugins/tomgrin10/edit-messages), edit or take back a pull request message
+  right on its card in the agent's chat.
 - Send work to your laptop or another connected Paseo machine.
 - See where every send went: the agent's chat opens on a card with the PR, your instruction,
   and why it landed in that workspace, and the Send to Paseo screen in Paseo lists recent sends.
@@ -122,7 +124,8 @@ made here before keeps working until you turn it off in the Slack section; then 
 
 ### For teammates
 
-Each person sets up their own Slack app with their own Paseo; there is no shared app. Every installed app's shortcut
+A team can share one app with the plugin Paseo for Slack: each person's menu goes to their own Paseo. Without it, each
+person sets up their own Slack app with their own Paseo. Every installed app's shortcut
 shows in every member's message menu, so the manifest names your app and its shortcut after you ("Send to Paseo
 (alice)"). Anyone else who uses yours is told it's private.
 
