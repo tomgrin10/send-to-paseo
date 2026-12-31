@@ -401,12 +401,18 @@ One failure mode that has already cost time elsewhere in this codebase's lineage
    holds its hash): never edit it here, take a new copy. Our card offers only the person's own words (`personWords`: a pull request
    header and a `by-person:` id), so a Slack card never has the icons. Without Edit Messages, or with another version of the file,
    the card is as it was. Look the editor up at every press; a reload of that plugin replaces it.
+13. **Invariant: settings that can't be read are never replaced (unread-is-not-empty).** Only a missing file (`ENOENT`) means
+   "no settings yet". Any other read error is tried again for about a second, then thrown with nothing written
+   (`readSaved` in `server/settings.ts`): new settings in the file's place would rotate the pairing token and drop every
+   added machine. The bridge then doesn't start on the default port; it says why and tries again every 15 seconds. A file
+   that was read and is invalid is still replaced. Regression: `server/settings-read.test.mjs`.
 
 There are no `setInterval`s in the plugin server, and there must not be: the rate-limit window
 is pruned lazily on each request precisely because a live timer in this subprocess is what hangs
 teardown. The exceptions are the shared daemon's background reconnect (a one-shot, unref'd
-`setTimeout` that `closeDaemon` clears) the Needs you reporter's resend (one-shot, unref'd, cleared by its `stop()`) and the Slack socket's reconnect (one-shot,
-unref'd, cleared by `SlackSocket.stop()`, which plugin teardown calls). Every external command goes through `server/deps.ts`, which resolves a real executable
+`setTimeout` that `closeDaemon` clears) the Needs you reporter's resend (one-shot, unref'd, cleared by its `stop()`), the Slack socket's reconnect (one-shot,
+unref'd, cleared by `SlackSocket.stop()`, which plugin teardown calls) and the bridge's next try
+at unreadable settings (invariant 13; one-shot, unref'd, cleared when it stops). Every external command goes through `server/deps.ts`, which resolves a real executable
 and `execFile`s it with an argv array; a lookup that bypasses it also bypasses the well-known-path
 probe and the self-check. On Windows the executable is the `.exe` (or `.com`): `fs.access` and `execFile` don't apply
 `PATHEXT`, and Node won't run a `.cmd` or `.bat` without a shell (#78). `server/deps.test.mjs` tests every platform's
@@ -510,7 +516,7 @@ the mock bridge.
 
 ```sh
 cd plugin
-npm run verify                           # typecheck + server checks + node tests (host-client, settings, deps, main-agent, follow-up, daemon-connection, daemon-endpoint, attention, slack) + agent-tools/chat + native-tools; never touches ~/.config/gh
+npm run verify                           # typecheck + server checks + node tests (host-client, settings, deps, main-agent, follow-up, daemon-connection, daemon-endpoint, attention, slack, settings-read) + agent-tools/chat + native-tools; never touches ~/.config/gh
 paseo plugin reload send-to-paseo && paseo plugin ls   # needs PASEO_PASSWORD on an authed daemon
 paseo plugin logs send-to-paseo          # expect the three dependency self-check lines, no stack traces
 time paseo plugin reload send-to-paseo   # must finish in seconds, twice — proves no reload hang
