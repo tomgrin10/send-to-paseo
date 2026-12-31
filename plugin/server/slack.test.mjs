@@ -712,15 +712,16 @@ test("a search through the socket: Slack shows it, first list and typed, and eac
   assert.deepEqual(await ask("target", ""), ["New agent", "Lantern · Main"]);
   assert.deepEqual(await ask("project", "web 10"), ["web-10"]);
   assert.equal(await ask("target", "lantern", "U0MALLORY"), "Nothing could be found.");
-  await settle();
-  const searches = lines.filter((l) => l.includes("Slack search"));
+  const searched = () => lines.filter((l) => l.includes("Slack search"));
+  await waitFor(() => searched().length >= 5);
+  const searches = searched();
   assert.equal(searches.length, 5);
   assert.match(searches[1], /\(target\): owner yes, 7 typed, 1 rows, 2 options, answered in \d+ ms$/);
   assert.match(searches[4], /owner NO, 7 typed, 1 rows, 0 options/);
   assert.doesNotMatch(lines.join("\n"), /lantern|secret|web-10|MALLORY|ALICE/i, "never what was typed or found, or by whom");
   ws.message({ envelope_id: "e-odd", type: "interactive", payload: { type: "something_new" } });
-  await settle();
-  assert.match(lines.at(-1), /nothing here answers a something_new event/);
+  // Each event first reads which plugin has the app from a file, so a few ticks aren't enough.
+  await waitFor(() => /nothing here answers a something_new event/.test(lines.at(-1)));
   runtime.stop();
   await m.settings.updateSlack({ enabled: false, appToken: null, botToken: null, ownerUserId: null, defaultProjectId: null });
 });

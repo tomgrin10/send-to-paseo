@@ -29,7 +29,8 @@ Two halves that meet at one frozen HTTP contract:
 
 The plugin also has an optional, plugin-internal Slack shortcut (`plugin/server/slack/`, `plugin/shared/slack.ts`,
 `plugin/client/slack.tsx`): a Slack message shortcut over Socket Mode that starts or messages an agent. It is not
-part of `CONTRACT.md` and never touches the extension; see invariant 9.
+part of `CONTRACT.md` and never touches the extension; see invariant 9. The same menu can come through the plugin Slack for
+Paseo instead (`plugin/server/slack/via-plugin.ts`, `plugin/shared/slack-plugin.ts`); see invariants 13 and 14.
 
 `CONTRACT.md` owns the Send wire contract. The Follow Up browser addon automatically reuses existing paired routes and advertised tracked repositories for reads. Toggle writes still require Chrome confirmation or an explicit remembered per-route/per-repository grant; never derive direct write authority from discovery. The optional Follow Up addon is specified in
 `docs/follow-up-integration.md` and does not change that contract. **It is frozen.** Changing it means changing both
@@ -396,12 +397,40 @@ One failure mode that has already cost time elsewhere in this codebase's lineage
    doesn't declare `projectless_workspaces` (`server/daemon.ts`). Never pass a null project id as a filter
    (`listWorkspaceAgents`), and never print or search a null name. A pull request is offered one only when Follow-up tracks it
    there (`offeredWorkspaces`). Test: `server/projectless.test.mjs`.
+12. **Invariant: Edit Messages works on our card, through its own file (edit-icons-on-the-card).** The pull request card replaces
+   Paseo's own row, so Edit Messages can't put its icons there. `client/cards.ts` is that plugin's file, copied unchanged (a test
+   holds its hash): never edit it here, take a new copy. Our card offers only the person's own words (`personWords`: a pull request
+   header and a `by-person:` id), so a Slack card never has the icons. Without Edit Messages, or with another version of the file,
+   the card is as it was. Look the editor up at every press; a reload of that plugin replaces it.
+
+13. **Invariant: the Slack menu works through Paseo for Slack, and nothing changes without it
+   (slack-menu-through-the-slack-plugin).** That plugin (id `slack`) holds one Slack app for several plugins. `via-plugin.ts`
+   offers the menu to it (`slack.take`: at start, again while Paseo can't be asked, and when it asks through
+   `send-to-paseo.slack.offer`); the person chooses in its settings. Its calls (`send-to-paseo.slack.menu`) run the same
+   `createSlackApp`, pop-ups go out through `slack.view`. It passes on only its own person's payloads, so that person is the
+   owner there; a payload from anyone else does nothing. It waits 2.2 s, so the answer goes back at once and the work runs
+   after it. A submitted pop-up is saved in `plugin-data/send-to-paseo/slack-pending/` (0600) before the answer that closes
+   it: after a restart one that hadn't begun is sent, one that had is recorded as failed and never sent twice, and one older
+   than 15 minutes is only recorded. That plugin tells the person to press again when an answer was late, so one pop-up (its
+   `view.id`), and one message without a form, is sent once. One whose send ended as a recorded failure is forgotten, after
+   its file is gone, so pressing again sends it. Without that plugin: one offer nobody takes, no file, no further call. "Couldn't ask" is `unknown`, never "not there". An app of this
+   plugin's own stays connected until the person turns it off, because its menu entry stays in Slack until the app is
+   deleted there. `plugin/server/slack-plugin.test.mjs`.
+14. **Invariant: one Slack app, one connection (one-slack-app-one-connection).** Slack hands each event to any one open
+   connection, so two plugins on one app lose events to each other. `server/line-owner/` (copied from the Slack plugin, a
+   change goes there first) reads who has the app before every connect and every ack; no record means it's ours, as before,
+   and none is written. A record that can't be read: no connection, no ack. Turning the switch on takes the app back only
+   when Paseo for Slack isn't there (asked twice, as it may be reloading) or says it doesn't use it. Until then the switch
+   shows off, also when it was turned off here before, and the card never says to delete that app (`slackAppHeld`, also when
+   the record can't be read). Off is saved too once the app is that plugin's for good: 2.10.0 doesn't read the record. The
+   check before an ack takes a moment, so a `disconnect` waits for the events before it.
 
 There are no `setInterval`s in the plugin server, and there must not be: the rate-limit window
 is pruned lazily on each request precisely because a live timer in this subprocess is what hangs
 teardown. The exceptions are the shared daemon's background reconnect (a one-shot, unref'd
-`setTimeout` that `closeDaemon` clears) the Needs you reporter's resend (one-shot, unref'd, cleared by its `stop()`) and the Slack socket's reconnect (one-shot,
-unref'd, cleared by `SlackSocket.stop()`, which plugin teardown calls). Every external command goes through `server/deps.ts`, which resolves a real executable
+`setTimeout` that `closeDaemon` clears) the Needs you reporter's resend (one-shot, unref'd, cleared by its `stop()`) the Slack socket's reconnect (one-shot,
+unref'd, cleared by `SlackSocket.stop()`, which plugin teardown calls) and the menu offer's few tries with the look at
+unfinished sends (one-shot, unref'd, cleared by `MenuThroughPlugin.stop()`). Every external command goes through `server/deps.ts`, which resolves a real executable
 and `execFile`s it with an argv array; a lookup that bypasses it also bypasses the well-known-path
 probe and the self-check. On Windows the executable is the `.exe` (or `.com`): `fs.access` and `execFile` don't apply
 `PATHEXT`, and Node won't run a `.cmd` or `.bat` without a shell (#78). `server/deps.test.mjs` tests every platform's
@@ -505,7 +534,7 @@ the mock bridge.
 
 ```sh
 cd plugin
-npm run verify                           # typecheck + 74 server checks + 120 node tests (host-client, settings, deps, main-agent, follow-up, daemon-connection, daemon-endpoint, attention, slack) + 10 agent-tools/chat + 1 native-tools; never touches ~/.config/gh
+npm run verify                           # typecheck + server checks + node tests (host-client, settings, deps, main-agent, follow-up, daemon-connection, daemon-endpoint, attention, slack, slack-plugin) + agent-tools/chat + native-tools; never touches ~/.config/gh
 paseo plugin reload send-to-paseo && paseo plugin ls   # needs PASEO_PASSWORD on an authed daemon
 paseo plugin logs send-to-paseo          # expect the three dependency self-check lines, no stack traces
 time paseo plugin reload send-to-paseo   # must finish in seconds, twice — proves no reload hang

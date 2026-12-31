@@ -22,6 +22,8 @@ Choose a workspace, start a new agent or continue with an existing one, and send
   **Conflict** beside the label, a small blue dot while an agent works, nothing while you wait.
 - From Slack, too: send a Slack message to an agent from the message's menu, and it answers in the thread
   as you. Optional and off by default; it works without the Chrome extension.
+- With [Changed My Mind](https://paseo.sh/plugins/tomgrin10/edit-messages), edit or take back a pull request message
+  right on its card in the agent's chat.
 - Send work to your laptop or another connected Paseo machine.
 - See where every send went: the agent's chat opens on a card with the PR, your instruction,
   and why it landed in that workspace, and the Send to Paseo screen in Paseo lists recent sends.
@@ -114,9 +116,16 @@ Only the person you allow can use your shortcut. A request from Slack never make
 who finds the shortcut first can't start agents on your machine: you'd see their request in Paseo and press
 **Deny**. One request waits at a time, for 15 minutes. You can reset the owner in the same section.
 
+### With the plugin Paseo for Slack
+
+If you have the plugin Paseo for Slack, you don't need a second Slack app: in that plugin's settings, choose Send to Paseo
+for the message menu. The menu, the form and your defaults stay the same, and there's nothing to set up here. An app you
+made here before keeps working until you turn it off in the Slack section; then you can delete it in Slack.
+
 ### For teammates
 
-Each person sets up their own Slack app with their own Paseo; there is no shared app. Every installed app's shortcut
+A team can share one app with the plugin Paseo for Slack: each person's menu goes to their own Paseo. Without it, each
+person sets up their own Slack app with their own Paseo. Every installed app's shortcut
 shows in every member's message menu, so the manifest names your app and its shortcut after you ("Send to Paseo
 (alice)"). Anyone else who uses yours is told it's private.
 
@@ -209,7 +218,8 @@ it off for one agent.
 
 No ads, analytics, or telemetry. Requests go to the Paseo bridges you configure. Pairing tokens
 stay in Chrome extension storage and are never exposed to the PR page's JavaScript. With Slack turned on, the plugin
-also talks to `slack.com` with the tokens you gave it, and only for the shortcut.
+also talks to `slack.com` with the tokens you gave it, and only for the shortcut. If you choose it for the message menu in
+the plugin Paseo for Slack, that plugin talks to Slack instead.
 
 The plugin runs locally and can start agents on your machine. See the
 [privacy policy](PRIVACY.md) and [security model](plugin/README.md#security-model) for details.
@@ -256,19 +266,28 @@ The icon uses Paseo's brand mark, and the extension uses Lucide's settings icon.
 © 2025-present Mohamed Boudra; Lucide is ISC.
 
 <!-- other-plugins:start (generated from paseo-plugin-kit's other-plugins/plugins.mjs; refresh with `npm run readme:other-plugins`) -->
+
+<!-- prettier-ignore-start -->
+
 ## Other plugins
 
 | | Plugin | What it does |
 | --- | --- | --- |
 | <a href="https://paseo.sh/plugins/tomgrin10/attach-secrets"><img src="https://raw.githubusercontent.com/tomgrin10/paseo-attach-secrets/main/assets/icon.png" width="32" height="32" alt=""></a> | [Attach Secrets](https://paseo.sh/plugins/tomgrin10/attach-secrets) | Give an agent a key or password without pasting it into the chat. |
+| <a href="https://paseo.sh/plugins/tomgrin10/edit-messages"><img src="https://raw.githubusercontent.com/tomgrin10/paseo-edit-messages/main/assets/icon.png" width="32" height="32" alt=""></a> | [Changed My Mind](https://paseo.sh/plugins/tomgrin10/edit-messages) | Edit and delete messages you already sent; the agent gets a short correction. |
 | <a href="https://paseo.sh/plugins/tomgrin10/defer"><img src="https://raw.githubusercontent.com/tomgrin10/paseo-defer/main/assets/icon.png" width="32" height="32" alt=""></a> | [Defer](https://paseo.sh/plugins/tomgrin10/defer) | Send a message to an agent later: after a delay, at a set time, or when your usage resets. |
-| <a href="https://github.com/tomgrin10/paseo-dictation"><img src="https://raw.githubusercontent.com/tomgrin10/paseo-dictation/main/assets/icon.png" width="32" height="32" alt=""></a> | [Dictation](https://github.com/tomgrin10/paseo-dictation) | Dictate with a local model, and never lose a recording. |
+| <a href="https://paseo.sh/plugins/tomgrin10/dictation"><img src="https://raw.githubusercontent.com/tomgrin10/paseo-dictation/main/assets/icon.png" width="32" height="32" alt=""></a> | [Dictation](https://paseo.sh/plugins/tomgrin10/dictation) | Dictate with a local model, and never lose a recording. |
 | <a href="https://paseo.sh/plugins/tomgrin10/follow-up"><img src="https://raw.githubusercontent.com/tomgrin10/paseo-follow-up/main/assets/icon.png" width="32" height="32" alt=""></a> | [Follow-up](https://paseo.sh/plugins/tomgrin10/follow-up) | Every agent, one inbox: what all your agents need from you, ranked. |
 | <a href="https://paseo.sh/plugins/tomgrin10/switcher"><img src="https://raw.githubusercontent.com/tomgrin10/paseo-switcher/main/assets/icon.png" width="32" height="32" alt=""></a> | [Navigator](https://paseo.sh/plugins/tomgrin10/switcher) | Back and forward through the workspaces, sessions and pages you visited. |
+| <a href="https://paseo.sh/plugins/tomgrin10/voice"><img src="https://raw.githubusercontent.com/tomgrin10/paseo-by-voice/main/assets/icon.png" width="32" height="32" alt=""></a> | [Paseo by voice](https://paseo.sh/plugins/tomgrin10/voice) | Talk with one of your agents in the ChatGPT or Claude app, when your hands are busy. |
+| <a href="https://paseo.sh/plugins/tomgrin10/slack"><img src="https://raw.githubusercontent.com/tomgrin10/paseo-slack/main/assets/icon.png" width="32" height="32" alt=""></a> | [Paseo for Slack](https://paseo.sh/plugins/tomgrin10/slack) | Write to your agents from Slack, and get their answers in the thread. |
 | <a href="https://paseo.sh/plugins/tomgrin10/smart-session"><img src="https://raw.githubusercontent.com/tomgrin10/paseo-smart-session/main/assets/icon.png" width="32" height="32" alt=""></a> | [Smart Session](https://paseo.sh/plugins/tomgrin10/smart-session) | See when your plan runs out, and let agents compact themselves at a safe point. |
 | <a href="https://paseo.sh/plugins/tomgrin10/transcript-search"><img src="https://raw.githubusercontent.com/tomgrin10/paseo-transcript-search/main/assets/icon.png" width="32" height="32" alt=""></a> | [Transcript Search](https://paseo.sh/plugins/tomgrin10/transcript-search) | Find what was said in any past session, on every connected host. |
 | <a href="https://paseo.sh/plugins/tomgrin10/transfer"><img src="https://raw.githubusercontent.com/tomgrin10/paseo-transfer/main/assets/icon.png" width="32" height="32" alt=""></a> | [Transfer](https://paseo.sh/plugins/tomgrin10/transfer) | Copy or move a workspace to another host, with its history and conversations. |
 | <a href="https://paseo.sh/plugins/tomgrin10/vitals"><img src="https://raw.githubusercontent.com/tomgrin10/paseo-vitals/main/assets/icon.png" width="32" height="32" alt=""></a> | [Vitals](https://paseo.sh/plugins/tomgrin10/vitals) | CPU, RAM and disk meters, and how much memory each agent uses. |
+
+<!-- prettier-ignore-end -->
+
 <!-- other-plugins:end -->
 
 ## License

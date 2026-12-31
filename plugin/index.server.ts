@@ -43,6 +43,8 @@ import { cleanName, readToken } from "./shared/slack-setup/index.mjs";
 import { pasteToken } from "./server/slack/setup";
 import { readGitUserName } from "./server/git";
 import { runSlack } from "./server/slack/index";
+import { MenuThroughPlugin } from "./server/slack/via-plugin";
+import { slackMenu, slackOffer } from "./shared/slack-plugin";
 import { listSlackAgents, listSlackProjects } from "./server/slack/send";
 import { previewToken, type Settings } from "./server/settings";
 import { withPaseo } from "./server/daemon";
@@ -229,16 +231,23 @@ export default function contribute(server: PluginServerContext) {
   const slack = runSlack();
   void slack.reconcile().catch((error: unknown) => console.error("[send-to-paseo] Slack didn't start", String(error)));
 
+  // The same menu through Paseo for Slack, when that plugin is there and the person chose it there.
+  const menu = new MenuThroughPlugin({ invoke: invokePlugin });
+  server.handle(slackMenu, (call) => menu.handle(call));
+  server.handle(slackOffer, async () => { await menu.offer(); return {}; });
+  menu.start();
+
   server.handle(getSlack, async ({ serverId }) => {
     await requireServerTarget(serverId);
     const current = await settings.read();
     // Best-effort lists for the pickers: an unreachable daemon leaves them empty, never fails the screen.
-    const [projects, agents] = await Promise.all([
+    const [{ via }, projects, agents] = await Promise.all([
+      menu.status(),
       listSlackProjects().catch(() => []),
       withPaseo((paseo) => listSlackAgents(paseo)).catch(() => []),
     ]);
     const suggested = current.slack.appName === null ? appNameFromGitUser(await readGitUserName()) : null;
-    return { config: slackConfig(current.slack, suggested), connection: slack.connection(), projects, agents };
+    return { config: slackConfig(current.slack, suggested), connection: slack.connection(), projects, agents, via };
   });
 
   server.handle(updateSlack, async ({ serverId, enabled, removeToken, defaultTarget, defaultProjectId, replyMode, skipModal, resetOwner, answerClaim, appName, postHint }) => {
@@ -263,8 +272,11 @@ export default function contribute(server: PluginServerContext) {
     if (answerClaim !== undefined && !(await settings.answerSlackClaim(answerClaim.userId, answerClaim.allow))) {
       throw new Error("That request is no longer waiting: it was answered, it lapsed, or someone already owns the shortcut.");
     }
-    const next = await settings.updateSlack(patch);
+    await settings.updateSlack(patch);
+    if (enabled === true) await slack.takeBack((app) => menu.uses(app));
     await slack.reconcile();
+    // Read again: an app Paseo for Slack still uses is saved as off.
+    const next = await settings.read();
     const suggested = next.slack.appName === null ? appNameFromGitUser(await readGitUserName()) : null;
     return { config: slackConfig(next.slack, suggested), connection: slack.connection() };
   });
@@ -289,6 +301,7 @@ export default function contribute(server: PluginServerContext) {
     stopDisplayFeed();
     removeTools();
     slack.stop();
+    menu.stop();
     await stopBridge();
     await closeDaemon();
   };
