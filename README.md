@@ -116,12 +116,6 @@ Only the person you allow can use your shortcut. A request from Slack never make
 who finds the shortcut first can't start agents on your machine: you'd see their request in Paseo and press
 **Deny**. One request waits at a time, for 15 minutes. You can reset the owner in the same section.
 
-### With the plugin Paseo for Slack
-
-If you have the plugin Paseo for Slack, you don't need a second Slack app: in that plugin's settings, choose Send to Paseo
-for the message menu. The menu, the form and your defaults stay the same, and there's nothing to set up here. An app you
-made here before keeps working until you turn it off in the Slack section; then you can delete it in Slack.
-
 ### For teammates
 
 A team can share one app with the plugin Paseo for Slack: each person's menu goes to their own Paseo. Without it, each
@@ -218,8 +212,7 @@ it off for one agent.
 
 No ads, analytics, or telemetry. Requests go to the Paseo bridges you configure. Pairing tokens
 stay in Chrome extension storage and are never exposed to the PR page's JavaScript. With Slack turned on, the plugin
-also talks to `slack.com` with the tokens you gave it, and only for the shortcut. If you choose it for the message menu in
-the plugin Paseo for Slack, that plugin talks to Slack instead.
+also talks to `slack.com` with the tokens you gave it, and only for the shortcut.
 
 The plugin runs locally and can start agents on your machine. See the
 [privacy policy](PRIVACY.md) and [security model](plugin/README.md#security-model) for details.

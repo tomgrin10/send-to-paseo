@@ -50,19 +50,12 @@ export interface SlackSocketDeps {
   clearTimeout: (handle: unknown) => void;
   log: (line: string) => void;
   onEnvelope: (envelope: SlackEnvelope) => EnvelopeReply | undefined;
-  /**
-   * Whether this plugin may be connected to the app, asked before every connect and every ack
-   * (one-slack-app-one-connection). Throws when that can't be read: then nothing connects and nothing is acked.
-   */
-  may?: () => Promise<boolean>;
   onState: (state: SlackSocketState) => void;
 }
 
 /** 1 s, 2 s, 4 s … capped at 60 s; reset by a `hello`. */
 export const BACKOFF_MS = [1_000, 2_000, 4_000, 8_000, 16_000, 30_000, 60_000] as const;
 const OPEN_TIMEOUT_MS = 10_000;
-export const HELD_ELSEWHERE = "Paseo for Slack uses this Slack app now, so this connection is off.";
-export const UNREADABLE = "Couldn't read which plugin uses this Slack app.";
 /** Errors from `apps.connections.open` that no retry will fix. */
 const FATAL = new Set(["invalid_auth", "not_authed", "account_inactive", "token_revoked", "token_expired", "not_allowed_token_type", "missing_scope"]);
 
@@ -78,8 +71,6 @@ export class SlackSocket {
   private socket: SlackWebSocketLike | null = null;
   private timer: unknown = null;
   private attempt = 0;
-  /** Events whose app is being checked, or whose answer is being made. */
-  private readonly answering = new Set<Promise<unknown>>();
   private current: SlackSocketState = { state: "off", detail: null };
 
   constructor(private readonly deps: SlackSocketDeps) {}
@@ -147,14 +138,6 @@ export class SlackSocket {
     this.closeSocket();
     if (this.current.state !== "connecting") this.setState({ state: "connecting", detail: null });
 
-    if (this.deps.may !== undefined) {
-      let may: boolean | null = null;
-      try { may = await this.deps.may(); } catch { /* couldn't be read */ }
-      if (generation !== this.generation) return;
-      if (may === null) { this.scheduleReconnect(UNREADABLE); return; }
-      if (!may) { this.stop(HELD_ELSEWHERE); return; }
-    }
-
     let url: string;
     try {
       const response = await this.deps.fetch("https://slack.com/api/apps.connections.open", {
@@ -219,31 +202,11 @@ export class SlackSocket {
     if (message.type === "disconnect") {
       // Slack is about to close this one (refresh, or a warning): open a fresh connection now.
       this.deps.log(`[send-to-paseo] Slack asked to reconnect (${typeof message.reason === "string" ? message.reason : "no reason"})`);
-      // What came before it is answered first: the new connection closes this one.
-      if (this.answering.size === 0) { void this.connect(); return; }
-      const generation = this.generation;
-      void Promise.allSettled(this.answering).then(() => { if (generation === this.generation) void this.connect(); });
+      void this.connect();
       return;
     }
     if (typeof message.envelope_id !== "string") return;
     const envelope = message as SlackEnvelope;
-    if (this.deps.may === undefined) { this.take(socket, envelope); return; }
-    const generation = this.generation;
-    this.answer(this.deps.may().then(
-      (may) => {
-        if (generation !== this.generation) return;
-        if (may) return this.take(socket, envelope);
-        this.stop(HELD_ELSEWHERE);
-      },
-      () => this.deps.log(`[send-to-paseo] Slack: left a ${envelope.type} event alone: couldn't read which plugin uses this app`),
-    ));
-  }
-  private answer(work: Promise<unknown>): void {
-    this.answering.add(work);
-    void work.finally(() => this.answering.delete(work)).catch(() => undefined);
-  }
-
-  private take(socket: SlackWebSocketLike, envelope: SlackEnvelope): Promise<void> | void {
     let reply: EnvelopeReply | undefined;
     try {
       reply = this.deps.onEnvelope(envelope);
@@ -252,13 +215,14 @@ export class SlackSocket {
     }
     // The ack goes first, always: Slack retries (and shows the user an error) after 3 s without one.
     if (reply?.ack instanceof Promise) {
-      return reply.ack.then(
+      reply.ack.then(
         (payload) => this.acknowledge(socket, envelope, payload, reply.after),
         (error: unknown) => {
           this.deps.log(`[send-to-paseo] Slack: couldn't answer a ${envelope.type} event: ${error instanceof Error ? error.message : String(error)}`);
           this.acknowledge(socket, envelope, undefined, reply.after);
         },
       );
+      return;
     }
     this.acknowledge(socket, envelope, reply?.ack, reply?.after);
   }

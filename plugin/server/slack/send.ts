@@ -179,14 +179,10 @@ export async function workspaceTarget(paseo: PaseoApi, workspaceId: string): Pro
   return { workspace, handle, agentId: selectMainAgent(agents, workspaceId)?.id ?? null };
 }
 
-/** The owner's name is only theirs: someone else who came through Paseo for Slack goes by what Slack called them. */
-export const senderName = ({ sender }: SlackSendInput, own: { ownerUserId: string | null; ownerName: string | null }): string | null =>
-  sender === undefined || sender.user === own.ownerUserId ? own.ownerName : sender.name;
-
 export async function sendSlackToPaseo(input: SlackSendInput): Promise<void> {
   const current = await settings.read();
   // The owner pressed the shortcut (only the owner can), so their Slack name labels the instructions.
-  const prompt = composeSlackPrompt({ ref: input.ref, permalink: input.permalink, instruction: input.instruction, replyMode: input.replyMode, sender: senderName(input, current.slack), postHint: current.slack.postHint });
+  const prompt = composeSlackPrompt({ ref: input.ref, permalink: input.permalink, instruction: input.instruction, replyMode: input.replyMode, sender: current.slack.ownerName, postHint: current.slack.postHint });
   const title = slackAgentTitle(input.instruction, input.ref.text);
   const dryRun = isDryRun();
   const labels = { [LABEL_ORIGIN]: "slack", [LABEL_SLACK]: `${input.ref.channelId}/${input.ref.ts}` };

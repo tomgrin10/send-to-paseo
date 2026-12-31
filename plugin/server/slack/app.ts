@@ -47,8 +47,6 @@ export interface SlackSendInput {
   instruction: string;
   replyMode: SlackReplyMode;
   permalink: string | null;
-  /** Who pressed, when it isn't this plugin's own app that says so (`via-plugin.ts`). */
-  sender?: { user: string; name: string | null };
 }
 
 export interface SlackAppDeps {
