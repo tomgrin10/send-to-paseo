@@ -31,7 +31,7 @@ import {
   resolveSelectedProfile,
 } from "./server/resolve";
 import { observeRecentSends, settings } from "./server/settings";
-import { slackGoneDot } from "./server/slack-gone";
+import { LATER_MS, slackGoneDot } from "./server/slack-gone";
 import {
   addMachineFromCode,
   enableMachinePrivateAccess,
@@ -206,7 +206,7 @@ export default function contribute(server: PluginServerContext) {
   });
 
   const stopBridge = runBridge();
-  const slackStaysGone = setTimeout(() => { settings.slackStaysGone().catch(() => undefined); }, 20_000);
+  const slackStaysGone = setTimeout(() => { settings.slackStaysGone().catch(() => undefined); }, LATER_MS);
   slackStaysGone.unref?.();
   // Connect now, not on the first popover: the click path never pays for a daemon connect (warm-daemon-connection).
   warmDaemon();

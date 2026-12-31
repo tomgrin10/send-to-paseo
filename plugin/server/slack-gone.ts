@@ -8,7 +8,7 @@ import { z } from "zod";
  * on its Slack app. What stays, until "Got it", is where the old app can be deleted. No key and no person.
  */
 export const SlackGoneSchema = z.object({
-  /** The old app's page at Slack, or the list of apps when its id isn't known. Null: somebody else uses the app now, or that can't be told, so nobody is told to delete it. */
+  /** The old app's page at Slack. Null: somebody else uses the app now, or that can't be told (its id isn't known, the record can't be read), so nobody is told to delete it. */
   deleteAt: z.string().nullable(),
   /** Slack was on until the update. */
   on: z.boolean(),
@@ -21,6 +21,8 @@ const ME = "send-to-paseo";
 const DOT_MS = 14 * 24 * 60 * 60_000;
 /** A temporary settings file this old was left by a crash; a younger one may be a save that is running. */
 const LEFT_MS = 60_000;
+/** The look after a start: by then a file that the process before left counts as left. */
+export const LATER_MS = LEFT_MS + 15_000;
 
 /** The sidebar's dot: only for people who had Slack on, until "Got it" or two weeks. */
 export function slackGoneDot(gone: SlackGone | null, now = Date.now()): boolean {
@@ -46,17 +48,21 @@ export function keepsSlack(raw: unknown): boolean {
  * keys leave the file, and every step can run again: a start that breaks off is finished by the next one.
  */
 export async function leaveSlack(raw: unknown, pluginData: string, now = Date.now()): Promise<SlackGone | null> {
-  const slack = blockOf(raw), mine = join(pluginData, ME);
-  await rm(join(mine, "slack-pending"), { recursive: true, force: true }).catch(said("the unsent forms"));
+  const slack = blockOf(raw);
   const app = text(slack?.appToken), bot = text(slack?.botToken);
   if (app === null && bot === null) return null;
   const id = app === null ? null : /^xapp-\d+-(A[A-Z0-9]{6,20})-/.exec(app)?.[1] ?? null;
-  const deleteAt = id === null ? APPS : await release(id, join(pluginData, "slack-line")) ? `${APPS}/${id}/general` : null;
+  const deleteAt = id !== null && await release(id, join(pluginData, "slack-line")) ? `${APPS}/${id}/general` : null;
   return { deleteAt, on: slack?.enabled === true, at: new Date(now).toISOString() };
 }
 
-/** Temporary settings files that a crash left hold the same keys. */
+/**
+ * What lies beside settings.json, whatever that file says: forms that weren't sent (they hold a Slack message and its
+ * person, also for people who never had a key here), and temporary settings files that a crash left, which hold the same
+ * as the file. At every start and once later, as the process before an update can still leave one. Never throws.
+ */
 export async function sweepLeftFiles(directory: string, now = Date.now()): Promise<void> {
+  await rm(join(directory, "slack-pending"), { recursive: true, force: true }).catch(said("the unsent forms"));
   for (const name of await readdir(directory).catch(() => [] as string[])) {
     if (!/^settings\.json\.[0-9a-f-]{36}\.tmp$/.test(name)) continue;
     const path = join(directory, name), at = await stat(path).catch(() => null);

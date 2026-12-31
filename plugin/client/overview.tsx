@@ -52,7 +52,7 @@ function SlackGoneNotice({ deleteAt, colors, compact, onGotIt }: { deleteAt: str
       <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", columnGap: 16, rowGap: 10, marginTop: 2 }}>
         <GhostButton label="Got it" onPress={onGotIt} colors={colors} />
         <ExternalLink href={PASEO_FOR_SLACK_URL} accessibilityLabel="Open Paseo for Slack"><Text style={link}>Get Paseo for Slack</Text></ExternalLink>
-        {deleteAt === null ? null : <ExternalLink href={deleteAt} accessibilityLabel="Open your old app's page at Slack"><Text style={link}>{deleteAt.endsWith("/apps") ? "Your Slack apps" : "Open the old app's page"}</Text></ExternalLink>}
+        {deleteAt === null ? null : <ExternalLink href={deleteAt} accessibilityLabel="Open your old app's page at Slack"><Text style={link}>Open the old app's page</Text></ExternalLink>}
       </View>
     </View>
   );

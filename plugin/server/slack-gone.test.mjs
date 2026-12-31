@@ -105,9 +105,12 @@ test("nobody is told to delete an app that somebody else uses now", async (t) =>
     assert.equal((await readdir(h.line)).includes(`${APP}.json`), left, `${what}: the record`);
     assert.doesNotMatch(await h.text(), /xapp|xoxb/, what);
   }
-  // Without the app-level key its id isn't known: the list of apps.
-  await home({ ...rest(), slack: { ...blocks["2.8"], appToken: null } });
-  assert.equal((await start().settings.read()).slackGone.deleteAt, "https://api.slack.com/apps");
+  // Without an app-level key that says its id nobody knows whose the app is: the key may have been taken out here because Paseo for Slack has it.
+  for (const appToken of [null, "xapp-invented"]) {
+    const h = await home({ ...rest(), slack: { ...blocks["2.8"], appToken } }, { owner: "slack" });
+    assert.equal((await start().settings.read()).slackGone.deleteAt, null);
+    assert.doesNotMatch(await h.text(), /xapp|xoxb/);
+  }
 });
 
 test("the file can't be saved: it stays whole, the plugin works, and the next start does it", { skip: process.getuid?.() === 0 || process.platform === "win32" }, async (t) => {
@@ -117,6 +120,7 @@ test("the file can't be saved: it stays whole, the plugin works, and the next st
   const read = await start().settings.read();
   assert.equal(read.token, "keep-me");
   assert.equal(await h.text(), before, "not one byte changed");
+  assert.deepEqual(await readdir(h.mine), ["settings.json"]);
   assert.ok(lines.some((line) => /couldn't delete the Slack keys yet: ENOSPC/.test(line)), lines.join("\n"));
   t.mock.restoreAll();
   quiet(t);
@@ -146,6 +150,20 @@ test("temporary files a crash left hold keys too: old ones go, a save that is ru
   await utimes(join(h.mine, old), new Date(Date.now() - 3_600_000), new Date(Date.now() - 3_600_000));
   await start().settings.read();
   assert.deepEqual((await readdir(h.mine)).sort(), ["settings.json", "settings.json.backup", young].sort());
+});
+
+test("unsent forms and half a save go at every start and at the later look, also for people with no key here", async (t) => {
+  quiet(t);
+  const h = await home(rest()), forms = join(h.mine, "slack-pending"), half = join(h.mine, "settings.json.0f0f0f0f-0f0f-4f0f-8f0f-0f0f0f0f0f03.tmp"), before = await h.text(), m = start();
+  const leave = async () => { await mkdir(forms); await writeFile(join(forms, "one.json"), "{}"); await writeFile(half, "{}"); const old = new Date(Date.now() - 70_000); await utimes(half, old, old); };
+  await leave();
+  await m.settings.read();
+  assert.deepEqual(await readdir(h.mine), ["settings.json"], "at the start");
+  await leave();
+  await m.settings.slackStaysGone();
+  assert.deepEqual(await readdir(h.mine), ["settings.json"], "at the later look");
+  assert.equal(await h.text(), before, "and settings.json isn't written");
+  assert.ok(m.LATER_MS > 60_000, "late enough for a file that the update left");
 });
 
 test("the dot: until Got it or two weeks, and a bad notice never costs the pairing", async (t) => {

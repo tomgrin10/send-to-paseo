@@ -1,4 +1,4 @@
-import { chmod, mkdir, open, readFile, rename } from "node:fs/promises";
+import { chmod, mkdir, open, readFile, rename, rm } from "node:fs/promises";
 import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -159,6 +159,7 @@ let cached: Settings | null = null;
 
 async function load(): Promise<Settings> {
   if (cached !== null) return cached;
+  await sweepLeftFiles(dataDir());
   let parsed: Settings | null = null;
   try {
     const raw = await readFile(filePath(), "utf8");
@@ -190,10 +191,10 @@ async function load(): Promise<Settings> {
  * takes them out.
  */
 async function withoutSlack(saved: unknown, current: Settings): Promise<Settings> {
-  const next: Settings = { ...current, slackGone: await leaveSlack(saved, join(dataDir(), "..")) ?? current.slackGone };
+  let next = current;
   try {
+    next = { ...current, slackGone: await leaveSlack(saved, join(dataDir(), "..")) ?? current.slackGone };
     await persist(next);
-    await sweepLeftFiles(dataDir());
     console.log("[send-to-paseo] sending from Slack is gone; its keys were deleted from the settings");
   } catch (error) {
     console.error("[send-to-paseo] couldn't delete the Slack keys yet:", (error as NodeJS.ErrnoException).code ?? "unknown");
@@ -212,10 +213,16 @@ async function persist(settings: Settings): Promise<void> {
   const target = filePath();
   const temp = `${target}.${randomUUID()}.tmp`;
   // Synced before it takes the old file's place, so a power cut leaves one whole file or the other.
-  const file = await open(temp, "wx", 0o600);
-  try { await file.writeFile(JSON.stringify(settings, null, 2), "utf8"); await file.sync(); } finally { await file.close(); }
-  await chmod(temp, 0o600);
-  await rename(temp, target);
+  try {
+    const file = await open(temp, "wx", 0o600);
+    try { await file.writeFile(JSON.stringify(settings, null, 2), "utf8"); await file.sync(); } finally { await file.close(); }
+    await chmod(temp, 0o600);
+    await rename(temp, target);
+  } catch (error) {
+    // It holds the pairing token, so a save that failed leaves nothing behind.
+    await rm(temp, { force: true }).catch(() => undefined);
+    throw error;
+  }
   cached = settings;
   try { onRecent?.(settings.recentSends); } catch { /* never fails a save */ }
 }
@@ -258,14 +265,15 @@ export const settings = {
     }),
 
   /**
-   * On an update the process before this one may save once more, with the keys it still had in memory. Looked at once,
-   * later: only a file that has them again is saved again.
+   * On an update the process before this one may save once more, with the keys it still had in memory, or leave a form or
+   * half a save. Looked at once, `LATER_MS` after the start: only a file that has the keys again is saved again.
    */
   slackStaysGone: (): Promise<void> =>
     serialize(async () => {
       const current = await load();
       const saved = await readFile(filePath(), "utf8").then((raw) => JSON.parse(raw) as unknown).catch(() => null);
       if (keepsSlack(saved)) await persist(current);
+      await sweepLeftFiles(dataDir());
     }),
 
   clearRecentSends: (): Promise<number> =>

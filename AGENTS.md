@@ -320,10 +320,11 @@ One failure mode that has already cost time elsewhere in this codebase's lineage
    tokens in `settings.json`, the file that also holds the pairing token. The first start that finds them saves the file once without
    its `slack` block (`server/settings.ts` `withoutSlack`), and only after it was read whole and is valid: a failed save leaves the old
    file as it was, and the plugin works. Somebody who never set Slack up gets no write and no notice. `server/slack-gone.ts` cleans up
-   beside it (unsent forms, temporary files a crash left, this plugin's claim on its app in `plugin-data/slack-line/`) and keeps, until
-   "Got it", only where the old app can be deleted. An app that Paseo for Slack took over, or whose record can't be read, is never
+   beside it (also this plugin's claim on its app in `plugin-data/slack-line/`) and keeps, until
+   "Got it", only where the old app can be deleted. An app that Paseo for Slack took over, or whose id or record can't be read, is never
    offered for deletion: people would delete the app they use. The process before an update can save the keys once more, so the file is
-   looked at again after 20 s (one-shot, unref'd). The sidebar dot is only for people who had Slack on, for two weeks at most. Never log what
+   looked at again after 75 s (one-shot, unref'd). Unsent forms and temporary files are swept at every start and at that look, whatever
+   `settings.json` says: the menu through Paseo for Slack left forms for people who never had a key here. The sidebar dot is only for people who had Slack on, for two weeks at most. Never log what
    the file holds. `docs/media/slack-app-icon.png` stays: 2.9 and 2.10 link to it. `server/slack-gone.test.mjs`.
 10. **Invariant: a workspace needs no project (a-workspace-needs-no-project).** Since Paseo 0.22 a workspace's project fields
    can be null, though the pinned SDK types still say they're strings. The daemon hides such workspaces and their agents from a client that
