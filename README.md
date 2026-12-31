@@ -22,7 +22,7 @@ Choose a workspace, start a new agent or continue with an existing one, and send
   **Conflict** beside the label, a small blue dot while an agent works, nothing while you wait.
 - From Slack, too: send a Slack message to an agent from the message's menu, and it answers in the thread
   as you. Optional and off by default; it works without the Chrome extension.
-- With [Changed my mind](https://paseo.sh/plugins/tomgrin10/edit-messages), edit or take back a pull request message
+- With [Changed My Mind](https://paseo.sh/plugins/tomgrin10/edit-messages), edit or take back a pull request message
   right on its card in the agent's chat.
 - Send work to your laptop or another connected Paseo machine.
 - See where every send went: the agent's chat opens on a card with the PR, your instruction,
@@ -274,7 +274,7 @@ The icon uses Paseo's brand mark, and the extension uses Lucide's settings icon.
 | | Plugin | What it does |
 | --- | --- | --- |
 | <a href="https://paseo.sh/plugins/tomgrin10/attach-secrets"><img src="https://raw.githubusercontent.com/tomgrin10/paseo-attach-secrets/main/assets/icon.png" width="32" height="32" alt=""></a> | [Attach Secrets](https://paseo.sh/plugins/tomgrin10/attach-secrets) | Give an agent a key or password without pasting it into the chat. |
-| <a href="https://paseo.sh/plugins/tomgrin10/edit-messages"><img src="https://raw.githubusercontent.com/tomgrin10/paseo-edit-messages/main/assets/icon.png" width="32" height="32" alt=""></a> | [Changed my mind](https://paseo.sh/plugins/tomgrin10/edit-messages) | Edit and delete messages you already sent; the agent gets a short correction. |
+| <a href="https://paseo.sh/plugins/tomgrin10/edit-messages"><img src="https://raw.githubusercontent.com/tomgrin10/paseo-edit-messages/main/assets/icon.png" width="32" height="32" alt=""></a> | [Changed My Mind](https://paseo.sh/plugins/tomgrin10/edit-messages) | Edit and delete messages you already sent; the agent gets a short correction. |
 | <a href="https://paseo.sh/plugins/tomgrin10/defer"><img src="https://raw.githubusercontent.com/tomgrin10/paseo-defer/main/assets/icon.png" width="32" height="32" alt=""></a> | [Defer](https://paseo.sh/plugins/tomgrin10/defer) | Send a message to an agent later: after a delay, at a set time, or when your usage resets. |
 | <a href="https://paseo.sh/plugins/tomgrin10/dictation"><img src="https://raw.githubusercontent.com/tomgrin10/paseo-dictation/main/assets/icon.png" width="32" height="32" alt=""></a> | [Dictation](https://paseo.sh/plugins/tomgrin10/dictation) | Dictate with a local model, and never lose a recording. |
 | <a href="https://paseo.sh/plugins/tomgrin10/follow-up"><img src="https://raw.githubusercontent.com/tomgrin10/paseo-follow-up/main/assets/icon.png" width="32" height="32" alt=""></a> | [Follow-up](https://paseo.sh/plugins/tomgrin10/follow-up) | Every agent, one inbox: what all your agents need from you, ranked. |
