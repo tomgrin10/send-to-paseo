@@ -1,6 +1,6 @@
 # Send to Paseo privacy policy
 
-Effective date: December 21, 2026
+Effective date: December 31, 2026
 
 Send to Paseo is a developer tool that lets a user send an instruction from a GitHub or Graphite
 pull-request page to a Paseo agent that the user controls.
@@ -36,26 +36,12 @@ The extension does not send this data to the extension developer. It contains no
 analytics, tracking, or telemetry, and it does not sell personal information. Data is not used for
 creditworthiness, lending, or purposes unrelated to the extension's single purpose.
 
-## Optional Slack shortcut (plugin)
+## Slack (versions 2.8 to 2.11 of the plugin)
 
-The Paseo plugin can also receive Slack messages from a Slack message shortcut. It is off until the user turns it on
-in the plugin's settings and supplies tokens from a Slack app the user created. While it is on, the plugin connects
-from the user's machine to `slack.com` (Socket Mode) with those tokens. A token pasted in the settings is sent to
-`slack.com` once to check that it works, and the workspace's name is kept with it. When the user chooses **Send to Paseo** on a
-Slack message, the plugin receives that message's text, file names, author, channel and thread identifiers, opens a
-Slack dialog, asks Slack for the message's permalink, and passes them with the user's instruction to the user's own
-Paseo agent. That dialog's choices and search results come from the user's machine and are sent to Slack to be shown:
-names of workspaces, agents and projects, and, when it's why a result matched, a branch, pull request title, linked item
-or the workspace's goal. Only the allowed Slack user gets them. Only the Slack user the user allowed in Paseo can send; a request to own the shortcut (that Slack user's id and
-name, and the workspace's id and name) waits in the settings file until the user allows or denies it, or 15 minutes
-pass. The tokens and the owner are stored in the
-plugin's local settings file, readable only by the user's account; the message is not stored beyond the plugin's short
-recent-send history (channel identifier and a title) and the agent's own conversation. Nothing is sent to the
-developer.
-
-If the user has the plugin Paseo for Slack and chooses Send to Paseo for its message menu, that plugin connects to Slack and
-passes the same messages on, on the user's own machine; its own privacy terms cover the connection. A form that was sent is
-then kept in a local file, readable only by the user's account, until its message is with an agent (normally seconds).
+From version 3.0.0 the Paseo plugin doesn't connect to Slack. Earlier versions could, with tokens the user supplied. The
+first start of version 3 deletes those tokens, and everything else it kept about Slack, from the plugin's local settings
+file. What remains until the user dismisses the notice is the address of their old Slack app's page. Entries of earlier
+Slack sends stay in the short recent-send history until they are cleared.
 
 ## Storage and retention
 
