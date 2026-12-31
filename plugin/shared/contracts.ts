@@ -9,7 +9,7 @@ import { z } from "zod";
 
 /** Advertised in `GET /v1/ping`. Keep in step with `package.json`. */
 export const PLUGIN_NAME = "send-to-paseo";
-export const PLUGIN_VERSION = "3.0.0-rc.0";
+export const PLUGIN_VERSION = "2.11.0-rc.0";
 /** Bumped only for an incompatible bridge API; the paths stay `/v1`. */
 export const CONTRACT_VERSION = 1;
 
@@ -589,8 +589,6 @@ export const getStatus = defineRpc({
     profiles: z.array(AgentProfileOptionSchema),
     profilesError: z.string().nullable(),
     recentSends: z.array(RecentSendSchema),
-    /** Additive: the notice that sending from Slack is gone. `deleteAt`: where the old app can be deleted; null when it's in use elsewhere. */
-    slackGone: z.object({ deleteAt: z.string().nullable() }).nullable().optional(),
     dependencies: z.array(DependencyReportSchema),
     additionalMachines: z.array(AdditionalMachineSchema),
   }),
@@ -612,8 +610,8 @@ const SummarySchema = z.object({
   paired: z.boolean(),
   lastSendAt: z.string().nullable(),
   lastSendFailed: z.boolean(),
-  /** Additive: somebody who had Slack on hasn't read yet that it's gone. */
-  slackGone: z.boolean().optional(),
+  /** Additive: a Slack claim waits for Allow or Deny on the settings screen. */
+  slackClaimPending: z.boolean().optional(),
 });
 
 export const getSummary = defineRpc({
@@ -667,13 +665,6 @@ export const clearRecentSends = defineRpc({
   name: "send-to-paseo.recent.clear",
   input: SurfaceTargetSchema,
   output: z.object({ removed: z.number() }),
-});
-
-/** "Got it" under the notice that sending from Slack is gone. */
-export const dismissSlackGone = defineRpc({
-  name: "send-to-paseo.slack-gone.dismiss",
-  input: SurfaceTargetSchema,
-  output: z.object({}),
 });
 
 export const addAdditionalMachine = defineRpc({

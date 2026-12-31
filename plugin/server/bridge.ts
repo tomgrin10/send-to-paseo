@@ -603,28 +603,10 @@ function describeListenError(error: NodeJS.ErrnoException, port: number): string
   return `The Send to Paseo bridge could not listen on 127.0.0.1:${port}: ${error.message}`;
 }
 
-/** The next try after the settings couldn't be read (unread-is-not-empty). */
-const START_AGAIN_MS = 15_000;
-let startAgain: NodeJS.Timeout | undefined;
-
 async function startBridge(): Promise<void> {
-  clearTimeout(startAgain);
   if (stopping) return;
-  let port: number;
-  try {
-    port = (await settings.read()).port;
-  } catch (error) {
-    // Never on the default port instead: the browser knows the saved one, and the pinned extensions are unknown.
-    setState("failed");
-    status.error = error instanceof Error ? error.message : String(error);
-    console.error(`[send-to-paseo] ${status.error}`);
-    if (!stopping) {
-      startAgain = setTimeout(() => { startPromise = startBridge(); }, START_AGAIN_MS);
-      startAgain.unref?.();
-    }
-    return;
-  }
-  if (stopping) return;
+  const current = await settings.read().catch(() => null);
+  const port = current?.port ?? DEFAULT_PORT;
   status.configuredPort = port;
   status.port = port;
   setState("starting");
@@ -692,7 +674,6 @@ async function startBridge(): Promise<void> {
 }
 
 async function stopBridge(): Promise<void> {
-  clearTimeout(startAgain);
   const active = runtime;
   runtime = null;
   if (active === null) {

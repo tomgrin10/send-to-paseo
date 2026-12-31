@@ -77,3 +77,22 @@ test("a person's own message says so in its id, and a second try keeps the id (s
   await sendToExisting(plain.paseo, plain.sendMessage, "agent-1", "Fix it");
   assert.deepEqual(plain.ids, [undefined]);
 });
+
+test("a Slack send to an existing agent follows the same rule", async () => {
+  for (const [state, want] of [[{ agent: running, rows: [row("t-1")] }, "queue"], [{ agent: running, rows: [row("t-2")] }, "steer"]]) {
+    const m = machine(state);
+    const recorded = [];
+    const slack = await load("server/slack/send.ts", {
+      "../daemon": { withPaseo: f => f(m.paseo, m.sendMessage), requireServerId: async () => "server", invokePlugin: async () => null },
+      "../send": { isDryRun: () => false },
+      "../settings": { settings: { read: async () => ({ slack: { ownerName: "alice", postHint: null, defaultProjectId: null } }), recordSend: async s => { recorded.push(s); } } },
+      "../resolve": {},
+    });
+    const live = { id: "agent-1", title: "Main", status: "running", labels: {}, archivedAt: null, workspaceId: "w-1" };
+    const refresh = m.paseo.agents.ref; m.paseo.agents.ref = id => { const h = refresh(id); return { ...h, refresh: async () => ({ agent: { ...live, ...state.agent } }) }; };
+    await slack.sendSlackToPaseo({ target: "agent-1", projectId: null, instruction: "Look into this", replyMode: "none", permalink: null, ref: { channelId: "C0EXAMPLE", channelName: "acme-ops", ts: "1.2", text: "It broke", files: [] } });
+    assert.equal(m.sent[0].behavior, want);
+    assert.deepEqual(m.ids, [undefined], "it quotes someone else's message, so it isn't marked as the person's own words");
+    assert.equal(recorded[0].outcome, "ok");
+  }
+});

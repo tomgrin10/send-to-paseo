@@ -8,7 +8,6 @@ import { bridgeToolRow, isBridgeStatusTool, personWords, provenance, ProvenanceS
 import { routeLine } from "./route.ts";
 import { lead, destination } from "./overview.ts";
 import { summaryAttention } from "./summary.ts";
-import { slackProvenance } from "./slack-card.ts";
 
 const ref = { forge: "github", owner: "acme", repo: "billing-service", number: 421 };
 const pr = { number: 421, title: "Show retry history", headBranch: "feat/retry-history", baseBranch: "feat/invoice-retries", url: "https://github.com/acme/billing-service/pull/421", state: "OPEN" };
@@ -102,33 +101,4 @@ test("failed sends name the cause and the fix", async () => {
   const { failure } = await import("./overview.ts");
   assert.match(failure(send({ outcome: "failed", prLabel: "acme/web-app#81", error: "Paseo could not create a worktree for PR #81: Unable to resolve GitHub repository for pull request checkout" })), /^Paseo couldn't check out PR #81\. Add acme\/web-app as a project in Paseo/);
   assert.equal(failure(send({ outcome: "failed", error: "Something new" })), "Something new");
-});
-
-test("old Slack messages keep their card: every shape written until 3.0.0", () => {
-  const head = "[Sent from Slack — C0EXAMPLE]\nTeam: acme (T0EXAMPLE)\nChannel: #acme-ops (C0EXAMPLE)\nAuthor: bob (U0BOB)\nMessage ts: 1.2\nThread ts: 1.1\n";
-  const post = "Reply: When done, post your answer in that thread with your Slack send tool (slack_send_message, channel C0EXAMPLE, thread_ts 1.1). If you can't post, say so in your final message.\n";
-  const draft = "Reply: When done, put your answer as a Slack draft in that thread with the acme CLI (channel C0EXAMPLE, thread_ts 1.1). Don't send it.\n", none = "Reply: Don't post in Slack.\n";
-  const link = "Permalink: https://acme.slack.com/archives/C0EXAMPLE/p12\nFiles: log.txt\n", named = "\n\nInstructions from alice (who sent this to Paseo):\nDo it\nand reply";
-  for (const [text, mode, message, instruction, sender, permalink] of [
-    [`${head}${link}${post}Message from bob in #acme-ops:\n> The build broke\n>\n> Look?${named}`, "post", "The build broke\n\nLook?", "Do it\nand reply", "alice", "https://acme.slack.com/archives/C0EXAMPLE/p12"],
-    [`${head}${draft}Message from bob in #acme-ops:\n> hi\n\nInstructions from the person who sent this:\nDo it`, "draft", "hi", "Do it", null, null],
-    [`${head}${none}Note: the message below is from bob (U0BOB), not from the person who sent it to you.\nMessage:\n> hi\n\nDo it`, "none", "hi", "Do it", null, null],
-    [`${head}${none}Message:\n> hi\n\nDo it`, "none", "hi", "Do it", null, null],
-  ]) {
-    const card = slackProvenance(text);
-    assert.deepEqual([card.replyMode, card.message, card.instruction, card.senderName, card.permalink], [mode, message, instruction, sender, permalink]);
-    assert.deepEqual([card.authorName, card.channelName, card.teamName, card.threadTs], ["bob", "#acme-ops", "acme", "1.1"]);
-    assert.equal(provenance(text), null, "never the pull request card too");
-  }
-  const ids = slackProvenance("[Sent from Slack — C0EXAMPLE]\nTeam: T0EXAMPLE\nChannel: C0EXAMPLE\nAuthor: U0BOB\nMessage ts: 1.2\nThread ts: 1.2\nReply: Don't post in Slack.\nMessage:\n> hi\n\nDo it");
-  assert.deepEqual([ids.authorId, ids.authorName, ids.channelId, ids.channelName], ["U0BOB", null, "C0EXAMPLE", null]);
-  assert.equal(slackProvenance("[Sent from Graphite — github/acme/app PR #12]\nPR: https://github.com/acme/app/pull/12\n\nFix it."), null);
-  assert.equal(slackProvenance("just a message"), null);
-});
-
-test("the sidebar says once that Slack is gone, below a failure", () => {
-  const quiet = { state: "running", paired: true, lastSendAt: null, lastSendFailed: false };
-  assert.deepEqual(summaryAttention({ ...quiet, slackGone: true }), { tone: "warning", label: "Sending from Slack is gone" });
-  assert.equal(summaryAttention({ ...quiet, slackGone: false }), null);
-  assert.equal(summaryAttention({ ...quiet, slackGone: true, lastSendFailed: true }).tone, "danger");
 });

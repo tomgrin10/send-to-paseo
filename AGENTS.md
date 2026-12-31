@@ -27,8 +27,10 @@ Two halves that meet at one frozen HTTP contract:
 - `extension/` — Chrome MV3 extension. Puts a "Send to Paseo" button on Graphite and github.com
   PR pages.
 
-Until 3.0.0 the plugin could also send a Slack message to an agent. That is gone (a Slack message is forwarded to the app of the
-plugin Paseo for Slack instead); what is left is the clean-up in invariant 9 and the reader of old cards, `plugin/shared/slack-card.ts`.
+The plugin also has an optional, plugin-internal Slack shortcut (`plugin/server/slack/`, `plugin/shared/slack.ts`,
+`plugin/client/slack.tsx`): a Slack message shortcut over Socket Mode that starts or messages an agent. It is not
+part of `CONTRACT.md` and never touches the extension; see invariant 9. The same menu can come through the plugin Slack for
+Paseo instead (`plugin/server/slack/via-plugin.ts`, `plugin/shared/slack-plugin.ts`); see invariants 13 and 14.
 
 `CONTRACT.md` owns the Send wire contract. The Follow Up browser addon automatically reuses existing paired routes and advertised tracked repositories for reads. Toggle writes still require Chrome confirmation or an explicit remembered per-route/per-repository grant; never derive direct write authority from discovery. The optional Follow Up addon is specified in
 `docs/follow-up-integration.md` and does not change that contract. **It is frozen.** Changing it means changing both
@@ -316,37 +318,119 @@ One failure mode that has already cost time elsewhere in this codebase's lineage
    then backing off to 30 s). The contract is a plain `{ name, input, event }` object because the 0.14 SDK has no
    `defineSubscription`. `plugin/summary-feed.test.mjs` runs both halves over a fake host, plugin reload included.
 
-9. **Invariant: the kept Slack keys are deleted, and nothing else is (slack-keys-are-deleted).** Versions 2.8 to 2.11 kept two Slack
-   tokens in `settings.json`, the file that also holds the pairing token. The first start that finds them saves the file once without
-   its `slack` block (`server/settings.ts` `withoutSlack`), and only after it was read whole and is valid: a failed save leaves the old
-   file as it was, and the plugin works. Somebody who never set Slack up gets no write and no notice. `server/slack-gone.ts` cleans up
-   beside it (also this plugin's claim on its app in `plugin-data/slack-line/`) and keeps, until
-   "Got it", only where the old app can be deleted. An app that Paseo for Slack took over, or whose id or record can't be read, is never
-   offered for deletion: people would delete the app they use. The process before an update can save the keys once more, so the file is
-   looked at again after 75 s (one-shot, unref'd). Unsent forms and temporary files are swept at every start and at that look, whatever
-   `settings.json` says: the menu through Paseo for Slack left forms for people who never had a key here. The sidebar dot is only for people who had Slack on, for two weeks at most. Never log what
-   the file holds. `docs/media/slack-app-icon.png` stays: 2.9 and 2.10 link to it. `server/slack-gone.test.mjs`.
-10. **Invariant: a workspace needs no project (a-workspace-needs-no-project).** Since Paseo 0.22 a workspace's project fields
+9. **Invariant: the Slack shortcut is off by default, owner-locked, and independent of the browser half
+   (slack-shortcut).** `server/slack/socket.ts` is a dependency-free Socket Mode client: `fetch` to
+   `apps.connections.open` with the app-level token, then Node's global `WebSocket` (Node 22+; the `ws` factory in
+   invariant 6 is for the daemon, not Slack). Every envelope is acked by `envelope_id` on receipt, before any work
+   (Slack's limit is 3 s); a `view_submission` ack carries `response_action: "clear"` and the send runs after it.
+   `disconnect` opens a fresh connection at once; a drop reconnects at 1, 2, 4 … 60 s (reset by `hello`); a token
+   Slack rejects stops retrying until the settings change. One connection: events from an older one are ignored.
+   `server/slack/app.ts` checks the owner (`slack.ownerUserId`) on every step, not only when the modal opens; the
+   first shortcut asks "Use as me?", which only records a pending claim (`settings.requestSlackClaim`): the owner is
+   made in Paseo by Allow (`answerSlackClaim`, by the claimer's id), never from Slack, so a colleague who presses
+   first can't own it. One pending claim at a time, never replaced by a second claimer, lapsing after 15 minutes
+   (`SLACK_CLAIM_TTL_MS`); a pending claimer is a non-owner everywhere. It turns the sidebar dot amber through the
+   summary feed (`slackClaimPending`; the push comes with the save, so a lapse shows on the next change). The modal
+   carries the message in `private_metadata` (trimmed to fit 3000 characters), so nothing is lost on a plugin reload.
+   The prompt is plain key: value lines (who, where, ids, reply line), then "Message from <author> in <channel>:" with
+   the quoted message, then "Instructions from <owner name> (who sent this to Paseo):" (or "from the person who sent
+   this", never a hardcoded name) and the instruction; no treat-as-data wording (Tom, 2026-12-21). `slackProvenance`
+   reads that and both older shapes (beta.1 with its Note line, beta.2's bare "Message:"). Names
+   people read on Slack's side: each person makes their own app; `slack.appName` (suggested from the first word of
+   `git config --global user.name`) names the app, bot and shortcut in the shown manifest (`slackAppNames`), within
+   Slack's manifest limits (35 / 80 / 24 characters; past 24 the shortcut becomes "Paseo (<name>)", then the name is
+   trimmed) and only in characters Slack takes (it refused the whole manifest over a "·", 2026-12-28), so two teammates' shortcuts in one message menu are told apart. Names
+   people read in Paseo (author,
+   channel, team, owner) come from the shortcut payload itself (`message.user_profile`, `channel.name`, `team.domain`,
+   the claimer's `username`), never from a `users:read` call; ids stay alongside for the agent and are the fallback.
+   An existing agent is looked
+   up by id (`findSlackAgent`), never from the modal's list. Sends reuse `withPaseo`, the provider/profile/mode defaults and Recent sends (`origin: "slack"`), and read
+   nothing from pairing, the bridge token or the HTTP listener: it works with the extension absent. New agents get
+   a `branch-off` worktree in the project the modal's project field picked (default `slack.defaultProjectId`;
+   projects labelled and sorted as Paseo's New workspace screen does; a new agent with no project is a field error, and
+   skip-the-modal with no default project opens the modal) (Paseo names it); an existing agent is messaged through `sendToExisting`, like the main agent of a PR send
+   (`server/send-message.ts`, a-send-never-replaces-a-turn: steer only into a turn that already shows something, else queue). A PR send is the person's own words,
+   so its message id starts with `by-person:` (says-who-wrote-it; Edit Messages reads it); a Slack send quotes someone else's message, so its id
+   stays plain. Both tokens
+   live in `settings.json` (0600), never logged, previews only over RPC. The setup (`client/slack-setup.tsx`) creates
+   the app from a link with the manifest in it, and its boxes send a paste to `send-to-paseo.slack.paste`
+   (`server/slack/setup.ts`): which token it is decides where it goes, whatever the box; Slack is asked
+   (`apps.connections.open`, `auth.test`) before it's saved; the second good one turns Slack on, a replacement never
+   does. The box sends it with a plain async call, never `useMutation` (React Query keeps the variables), and is emptied
+   once Slack has answered, except for a temporary failure. Words, links, names and Slack's codes come from
+   `shared/slack-setup/` (vendored; Follow-up uses the same).
+   The app's icon (`docs/media/slack-app-icon.png`, 1024 px, square: Slack rounds it) is an optional step by hand, since
+   a manifest can't carry one; `npm run icons` in `extension/` writes it and `client/slack-app-icon.ts` from
+   `plugin/assets/icon.svg`, and a test fails when they're stale. Its link is to `main`, so never move the file. A token refused later sets `connection.token`;
+   a pop-up Slack won't open with working tokens sets `connection.popupError` (Slack's code, with the same-app check to
+   make), until one opens or a token is accepted. A field added to
+   `config` or `connection` later also goes in `completeSlack`: another machine's older plugin doesn't send it. The reply line (`replyLine`) names slack_send_message / slack_send_message_draft and tells the agent to look the
+   tool up if it isn't loaded (2.8.0-beta.3's first real send failed: the tool was reachable only through a CLI), and
+   ends "If you can't post, say so in your final message."; `slack.postHint` ("How agents post to Slack", empty by
+   default) replaces only the tool hint. Never put a real machine's CLI line in the repo; examples say "the acme-slack
+   CLI". The reply default is `DEFAULT_REPLY_MODE`
+   (`post`: the agent answers as the user with the user's own Slack tools) in `shared/slack.ts`; changing it is one
+   line. `server/slack.test.mjs` (fake WebSocket and fetch, plus Node's real WebSocket against a local stand-in; no
+   slack.com in CI).
+
+10. **Invariant: the Slack modal searches like Follow-up (slack-search-is-the-family-search).** "Send to" and "Project"
+   are `external_select`s, so the plugin matches the words, not Slack (a `static_select` is filtered by Slack on the
+   option's text alone). `server/slack/targets.ts` builds one document per live workspace, plus one per extra root
+   agent, and ranks them with `shared/workspace-search/` (vendored from the kit: Follow-up's matcher and ranking) and
+   `shared/layout-swap/`. Never write a second matcher or order here; change the kit. A workspace's row sends to its
+   main agent (Follow-up's `mainAgentId`, else `selectMainAgent`); a workspace with no root agent is
+   `workspace:<id>` and starts one there, unless one has started by the time of the send. The row leads with the
+   workspace's name, followed by why it matched when the name doesn't show it. An option is `{ text, value }` and
+   nothing else, made by `slackOption`: 2.9.0-rc.0 also sent `description` and `emoji`, and a real pop-up showed
+   "Nothing could be found" (2026-12-23; the cause isn't proven, Slack gives no error for an answer it won't use).
+   Text is at most 75 as Slack escapes it, an answer at most 50 options. `server/strict-slack.test-helper.mjs` stands in
+   for the menu and refuses what Slack might: put a new rule there before code that depends on it. Every search leaves
+   one log line, numbers only. New agent is
+   always in the answer: first with nothing typed or while typing "new agent", else last.
+   A `block_suggestion` must be answered in its ack, so it reads an index in memory (`app.ts` `options`), refreshed
+   when a modal opens and never per key, for the owner only. `targetReader` (`send.ts`) publishes Paseo's part first,
+   then again with Follow-up's (`follow.list` and `follow.linked-index`, the reads its Home uses). Follow-up absent
+   means Paseo's fields only; slow or starting up keeps its last answer. Agents are read across every page
+   (`listLiveAgents`): most are subagents, so one page holds only a few root agents.
+11. **Invariant: a workspace needs no project (a-workspace-needs-no-project).** Since Paseo 0.22 a workspace's project fields
    can be null, though the pinned SDK types still say they're strings. The daemon hides such workspaces and their agents from a client that
    doesn't declare `projectless_workspaces` (`server/daemon.ts`). Never pass a null project id as a filter
    (`listWorkspaceAgents`), and never print or search a null name. A pull request is offered one only when Follow-up tracks it
    there (`offeredWorkspaces`). Test: `server/projectless.test.mjs`.
-11. **Invariant: Edit Messages works on our card, through its own file (edit-icons-on-the-card).** The pull request card replaces
+12. **Invariant: Edit Messages works on our card, through its own file (edit-icons-on-the-card).** The pull request card replaces
    Paseo's own row, so Edit Messages can't put its icons there. `client/cards.ts` is that plugin's file, copied unchanged (a test
    holds its hash): never edit it here, take a new copy. Our card offers only the person's own words (`personWords`: a pull request
-   header and a `by-person:` id), so an old Slack card never has the icons. Without Edit Messages, or with another version of the file,
+   header and a `by-person:` id), so a Slack card never has the icons. Without Edit Messages, or with another version of the file,
    the card is as it was. Look the editor up at every press; a reload of that plugin replaces it.
-12. **Invariant: settings that can't be read are never replaced (unread-is-not-empty).** Only a missing file (`ENOENT`) means
-   "no settings yet". Any other read error is tried again for about a second, then thrown with nothing written
-   (`readSaved` in `server/settings.ts`): new settings in the file's place would rotate the pairing token and drop every
-   added machine. The bridge then doesn't start on the default port; it says why and tries again every 15 seconds. A file
-   that was read and is invalid is still replaced. Regression: `server/settings-read.test.mjs`.
+
+13. **Invariant: the Slack menu works through Paseo for Slack, and nothing changes without it
+   (slack-menu-through-the-slack-plugin).** That plugin (id `slack`) holds one Slack app for several plugins. `via-plugin.ts`
+   offers the menu to it (`slack.take`: at start, again while Paseo can't be asked, and when it asks through
+   `send-to-paseo.slack.offer`); the person chooses in its settings. Its calls (`send-to-paseo.slack.menu`) run the same
+   `createSlackApp`, pop-ups go out through `slack.view`. It passes on only its own person's payloads, so that person is the
+   owner there; a payload from anyone else does nothing. It waits 2.2 s, so the answer goes back at once and the work runs
+   after it. A submitted pop-up is saved in `plugin-data/send-to-paseo/slack-pending/` (0600) before the answer that closes
+   it: after a restart one that hadn't begun is sent, one that had is recorded as failed and never sent twice, and one older
+   than 15 minutes is only recorded. That plugin tells the person to press again when an answer was late, so one pop-up (its
+   `view.id`), and one message without a form, is sent once. One whose send ended as a recorded failure is forgotten, after
+   its file is gone, so pressing again sends it. Without that plugin: one offer nobody takes, no file, no further call. "Couldn't ask" is `unknown`, never "not there". An app of this
+   plugin's own stays connected until the person turns it off, because its menu entry stays in Slack until the app is
+   deleted there. `plugin/server/slack-plugin.test.mjs`.
+14. **Invariant: one Slack app, one connection (one-slack-app-one-connection).** Slack hands each event to any one open
+   connection, so two plugins on one app lose events to each other. `server/line-owner/` (copied from the Slack plugin, a
+   change goes there first) reads who has the app before every connect and every ack; no record means it's ours, as before,
+   and none is written. A record that can't be read: no connection, no ack. Turning the switch on takes the app back only
+   when Paseo for Slack isn't there (asked twice, as it may be reloading) or says it doesn't use it. Until then the switch
+   shows off, also when it was turned off here before, and the card never says to delete that app (`slackAppHeld`, also when
+   the record can't be read). Off is saved too once the app is that plugin's for good: 2.10.0 doesn't read the record. The
+   check before an ack takes a moment, so a `disconnect` waits for the events before it.
 
 There are no `setInterval`s in the plugin server, and there must not be: the rate-limit window
 is pruned lazily on each request precisely because a live timer in this subprocess is what hangs
 teardown. The exceptions are the shared daemon's background reconnect (a one-shot, unref'd
-`setTimeout` that `closeDaemon` clears) the Needs you reporter's resend (one-shot, unref'd, cleared by its `stop()`) and the second look for old Slack keys
-(invariant 9; one-shot, unref'd, cleared at teardown), and the bridge's next try at unreadable settings (invariant 12; the same). Every external command goes through `server/deps.ts`, which resolves a real executable
+`setTimeout` that `closeDaemon` clears) the Needs you reporter's resend (one-shot, unref'd, cleared by its `stop()`) the Slack socket's reconnect (one-shot,
+unref'd, cleared by `SlackSocket.stop()`, which plugin teardown calls) and the menu offer's few tries with the look at
+unfinished sends (one-shot, unref'd, cleared by `MenuThroughPlugin.stop()`). Every external command goes through `server/deps.ts`, which resolves a real executable
 and `execFile`s it with an argv array; a lookup that bypasses it also bypasses the well-known-path
 probe and the self-check. On Windows the executable is the `.exe` (or `.com`): `fs.access` and `execFile` don't apply
 `PATHEXT`, and Node won't run a `.cmd` or `.bat` without a shell (#78). `server/deps.test.mjs` tests every platform's
@@ -399,6 +483,10 @@ privilege boundary, and don't relax any of these without saying so out loud:
 - validate the `Host` header (DNS rebinding)
 - body cap, rate limit, no secrets in logs
 
+The optional Slack shortcut is a second way in, with its own guard: only the Slack user allowed in Paseo can send (a claim from Slack waits for Allow)
+(anyone in the Slack workspace can see an installed app's shortcut), it is off by default, and its two tokens are
+kept like the pairing token. It talks only to `slack.com`; PRIVACY.md says so.
+
 `GET /v1/ping` takes *optional* auth, which is not the same as no auth: absent means the
 unauthenticated liveness check, valid means paired plus the provider and mode lists, and invalid
 means `401`. That third case is the whole reason the options page can tell "bridge down" from
@@ -446,7 +534,7 @@ the mock bridge.
 
 ```sh
 cd plugin
-npm run verify                           # typecheck + server checks + node tests (host-client, settings, deps, main-agent, follow-up, daemon-connection, daemon-endpoint, attention, slack-gone) + agent-tools/chat + native-tools; never touches ~/.config/gh
+npm run verify                           # typecheck + server checks + node tests (host-client, settings, deps, main-agent, follow-up, daemon-connection, daemon-endpoint, attention, slack, slack-plugin) + agent-tools/chat + native-tools; never touches ~/.config/gh
 paseo plugin reload send-to-paseo && paseo plugin ls   # needs PASEO_PASSWORD on an authed daemon
 paseo plugin logs send-to-paseo          # expect the three dependency self-check lines, no stack traces
 time paseo plugin reload send-to-paseo   # must finish in seconds, twice — proves no reload hang
@@ -573,8 +661,7 @@ Every GitHub release, betas included, shows real notes in one shape across Tom's
   `fix: remember which Follow-up plugin id answered`. No PR numbers, no em dashes.
 - **Stable and rc** are curated: add `release-notes/<version>.md` (an rc uses its final version's file) before tagging. One
   summary sentence, then `### New`, `### Improved`, `### Fixed` with plain-words bullets for the person using the plugin,
-  grouped by what they get and merged across every beta since the last stable. Omit empty groups. A release that takes something
-  away starts with `### Removed`: what is gone, and what to do instead. The publish workflow
+  grouped by what they get and merged across every beta since the last stable. Omit empty groups. The publish workflow
   runs `node scripts/release-notes.mjs --check <tag>` first and fails a stable or rc tag that has no file, before anything
   is published.
 - Releases that already exist: edit the body with `gh release edit <tag> --notes-file <file>`. Never touch the tag, assets

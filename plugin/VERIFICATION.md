@@ -1,12 +1,5 @@
 # Verification log — `send-to-paseo` plugin
 
-## 2026-12-31 — sending from Slack leaves (3.0.0)
-
-New tests on real shapes of older settings files (2.8, 2.9 to 2.11): the first start takes out both keys and everything else about
-Slack, and the pairing token with every other setting stays the same; no write for somebody who never set Slack up; a save that
-fails leaves the file byte for byte; a move of the app to Paseo for Slack in each of its states; the process before the update
-saving once more. Old "From Slack" cards still read, in every shape written since 2.8.
-
 ## 2026-12-23 — an icon for the Slack app
 
 `npm run verify`: 74 server checks, 120 node tests. The two new ones cover when the step shows (once Create was pressed or a token is there), and the file: 1024 px,

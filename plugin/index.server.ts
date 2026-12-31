@@ -5,7 +5,6 @@ import type { PluginServerContext } from "@getpaseo/plugin/server";
 import {
   addAdditionalMachine,
   clearRecentSends,
-  dismissSlackGone,
   dispatchesForAgent,
   getSummary,
   summaryFeed,
@@ -31,7 +30,6 @@ import {
   resolveSelectedProfile,
 } from "./server/resolve";
 import { observeRecentSends, settings } from "./server/settings";
-import { LATER_MS, slackGoneDot } from "./server/slack-gone";
 import {
   addMachineFromCode,
   enableMachinePrivateAccess,
@@ -40,6 +38,37 @@ import {
   testMachine,
 } from "./server/peers";
 import { requireServerTarget } from "./server/target";
+import { appNameFromGitUser, getSlack, liveClaim, pasteSlackToken, updateSlack, type SlackConfig } from "./shared/slack";
+import { cleanName, readToken } from "./shared/slack-setup/index.mjs";
+import { pasteToken } from "./server/slack/setup";
+import { readGitUserName } from "./server/git";
+import { runSlack } from "./server/slack/index";
+import { MenuThroughPlugin } from "./server/slack/via-plugin";
+import { slackMenu, slackOffer } from "./shared/slack-plugin";
+import { listSlackAgents, listSlackProjects } from "./server/slack/send";
+import { previewToken, type Settings } from "./server/settings";
+import { withPaseo } from "./server/daemon";
+
+function slackConfig(slack: Settings["slack"], suggestedName: string | null): SlackConfig {
+  return {
+    enabled: slack.enabled,
+    appTokenPreview: slack.appToken === null ? null : previewToken(slack.appToken),
+    botTokenPreview: slack.botToken === null ? null : previewToken(slack.botToken),
+    appId: slack.appToken === null ? null : readToken(slack.appToken).appId,
+    teamName: slack.teamName,
+    ownerUserId: slack.ownerUserId,
+    ownerTeamId: slack.ownerTeamId,
+    ownerName: slack.ownerName,
+    ownerTeamDomain: slack.ownerTeamDomain,
+    pendingClaim: slack.ownerUserId === null ? liveClaim(slack.pendingClaim) : null,
+    postHint: slack.postHint ?? "",
+    appName: slack.appName ?? suggestedName ?? "",
+    defaultTarget: slack.defaultTarget,
+    defaultProjectId: slack.defaultProjectId,
+    replyMode: slack.replyMode,
+    skipModal: slack.skipModal,
+  };
+}
 
 export default function contribute(server: PluginServerContext) {
   // The sidebar row's summary, pushed on Paseo 0.16+ whenever the bridge state, a save (pairing, a send) or Follow-up's
@@ -52,7 +81,8 @@ export default function contribute(server: PluginServerContext) {
       lastSendAt: current.recentSends[0]?.at ?? null,
       // Off while Follow-up shows the failure in Needs you (`dotForLastSend`); without Follow-up, as always.
       lastSendFailed: attention.dotForLastSend(current.recentSends),
-      slackGone: slackGoneDot(current.slackGone),
+      // Someone asked to use the Slack shortcut and only Allow in Paseo can make them its owner.
+      slackClaimPending: current.slack.ownerUserId === null && liveClaim(current.slack.pendingClaim) !== null,
     };
   };
   const summary = new ValueFeed(readSummary);
@@ -85,7 +115,6 @@ export default function contribute(server: PluginServerContext) {
       profiles: profileResult.profiles,
       profilesError: profileResult.error,
       recentSends: current.recentSends,
-      slackGone: current.slackGone === null ? null : { deleteAt: current.slackGone.deleteAt },
       dependencies: deps.dependencies,
       additionalMachines: current.additionalMachines.map(publicMachine),
     };
@@ -198,26 +227,81 @@ export default function contribute(server: PluginServerContext) {
     return enableMachinePrivateAccess();
   });
 
-  server.handle(dismissSlackGone, async ({ serverId }) => {
+  // The Slack shortcut: off by default, independent of the bridge and of pairing.
+  const slack = runSlack();
+  void slack.reconcile().catch((error: unknown) => console.error("[send-to-paseo] Slack didn't start", String(error)));
+
+  // The same menu through Paseo for Slack, when that plugin is there and the person chose it there.
+  const menu = new MenuThroughPlugin({ invoke: invokePlugin });
+  server.handle(slackMenu, (call) => menu.handle(call));
+  server.handle(slackOffer, async () => { await menu.offer(); return {}; });
+  menu.start();
+
+  server.handle(getSlack, async ({ serverId }) => {
     await requireServerTarget(serverId);
-    await settings.update({ slackGone: null });
-    void summary.changed();
-    return {};
+    const current = await settings.read();
+    // Best-effort lists for the pickers: an unreachable daemon leaves them empty, never fails the screen.
+    const [{ via }, projects, agents] = await Promise.all([
+      menu.status(),
+      listSlackProjects().catch(() => []),
+      withPaseo((paseo) => listSlackAgents(paseo)).catch(() => []),
+    ]);
+    const suggested = current.slack.appName === null ? appNameFromGitUser(await readGitUserName()) : null;
+    return { config: slackConfig(current.slack, suggested), connection: slack.connection(), projects, agents, via };
+  });
+
+  server.handle(updateSlack, async ({ serverId, enabled, removeToken, defaultTarget, defaultProjectId, replyMode, skipModal, resetOwner, answerClaim, appName, postHint }) => {
+    await requireServerTarget(serverId);
+    const patch: Partial<Settings["slack"]> = {};
+    if (removeToken === "app") patch.appToken = null;
+    if (removeToken === "bot") Object.assign(patch, { botToken: null, teamName: null });
+    if (enabled !== undefined) patch.enabled = enabled;
+    if (defaultTarget !== undefined) patch.defaultTarget = defaultTarget;
+    if (defaultProjectId !== undefined) patch.defaultProjectId = defaultProjectId;
+    if (replyMode !== undefined) patch.replyMode = replyMode;
+    if (skipModal !== undefined) patch.skipModal = skipModal;
+    if (appName !== undefined) patch.appName = cleanName(appName);
+    if (postHint !== undefined) patch.postHint = postHint.trim() === "" ? null : postHint.trim().replace(/\s+/g, " ");
+    if (resetOwner === true) {
+      patch.ownerUserId = null;
+      patch.ownerTeamId = null;
+      patch.ownerName = null;
+      patch.ownerTeamDomain = null;
+      patch.pendingClaim = null;
+    }
+    if (answerClaim !== undefined && !(await settings.answerSlackClaim(answerClaim.userId, answerClaim.allow))) {
+      throw new Error("That request is no longer waiting: it was answered, it lapsed, or someone already owns the shortcut.");
+    }
+    await settings.updateSlack(patch);
+    if (enabled === true) await slack.takeBack((app) => menu.uses(app));
+    await slack.reconcile();
+    // Read again: an app Paseo for Slack still uses is saved as off.
+    const next = await settings.read();
+    const suggested = next.slack.appName === null ? appNameFromGitUser(await readGitUserName()) : null;
+    return { config: slackConfig(next.slack, suggested), connection: slack.connection() };
+  });
+
+  server.handle(pasteSlackToken, async ({ serverId, box, text }) => {
+    await requireServerTarget(serverId);
+    const result = await pasteToken(box, text, { fetch, read: async () => (await settings.read()).slack, save: async (patch) => (await settings.updateSlack(patch)).slack });
+    if (result.saved !== null) await slack.accepted(result.saved);
+    const current = await settings.read();
+    const suggested = current.slack.appName === null ? appNameFromGitUser(await readGitUserName()) : null;
+    return { ...result, config: slackConfig(current.slack, suggested), connection: slack.connection() };
   });
 
   const stopBridge = runBridge();
-  const slackStaysGone = setTimeout(() => { settings.slackStaysGone().catch(() => undefined); }, LATER_MS);
-  slackStaysGone.unref?.();
   // Connect now, not on the first popover: the click path never pays for a daemon connect (warm-daemon-connection).
   warmDaemon();
   // The held daemon connection closes after the bridge has stopped serving requests.
   return async () => {
     observeRecentSends(null);
     observeBridgeState(null);
-    clearTimeout(slackStaysGone);
     attention.stop();
     stopDisplayFeed();
     removeTools();
+    slack.stop();
+    menu.stop();
     await stopBridge();
     await closeDaemon();
   };

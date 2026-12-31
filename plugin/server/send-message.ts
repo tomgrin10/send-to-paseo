@@ -3,7 +3,7 @@ import type { PluginHandlerContext } from "@getpaseo/plugin/server";
 import type { AgentMessageSender } from "./daemon";
 
 /**
- * Every message to an agent that already exists (the main agent of a pull request's workspace) goes
+ * Every message to an agent that already exists (the main agent of a pull request's workspace, or a Slack target) goes
  * through here (a-send-never-replaces-a-turn). Paseo announces a turn before the provider has loaded, up to a minute,
  * and a steer in that time replaces the turn, so the prompt that was starting is lost. It also replaces a turn instead
  * of steering a command into it. So:

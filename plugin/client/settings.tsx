@@ -14,7 +14,6 @@ import { Platform, Pressable, ScrollView, Text, TextInput, View } from "react-na
 import {
   addAdditionalMachine,
   clearRecentSends,
-  dismissSlackGone,
   DEFAULT_PORT,
   PLUGIN_VERSION,
   enablePrivateAccess,
@@ -35,6 +34,7 @@ import {
   type ProviderOption,
 } from "../shared/contracts";
 import { Overview } from "./overview";
+import { SlackSection } from "./slack";
 import { raised } from "./theme";
 import { checkHostAccess, organizeDiscoveredHosts, type DiscoveredHostRow } from "./hosts";
 
@@ -521,7 +521,6 @@ export function SendToPaseoSettings({ theme, host, layout, navigation }: PluginS
   const regenerate = useRpc(regenerateToken);
   const update = useRpc(updateConfig);
   const clearRecent = useRpc(clearRecentSends);
-  const readSlackGone = useRpc(dismissSlackGone);
   const addMachine = useRpc(addAdditionalMachine);
   const updateMachine = useRpc(updateAdditionalMachine);
   const removeMachine = useRpc(removeAdditionalMachine);
@@ -768,8 +767,6 @@ export function SendToPaseoSettings({ theme, host, layout, navigation }: PluginS
           onToggleDetails={() => setShowConnectionDetails(!showConnectionDetails)}
           onOpenAgent={navigation === undefined ? null : (agentId) => openSettingsAgent(navigation, host.id, agentId)}
           onClear={() => void clearRecent({ serverId: host.id }).then(invalidate)}
-          slackGone={query.data?.slackGone ?? null}
-          onSlackGoneRead={() => void readSlackGone({ serverId: host.id }).then(invalidate)}
         />
       )}
 
@@ -1191,6 +1188,8 @@ export function SendToPaseoSettings({ theme, host, layout, navigation }: PluginS
       </View>
         </>
       ) : null}
+
+      <SlackSection hostId={host.id} theme={theme} compact={layout.compact} styles={styles} Button={Button} Choice={Choice} />
 
       <Text selectable style={styles.muted}>Send to Paseo {PLUGIN_VERSION}</Text>
     </ScrollView>
