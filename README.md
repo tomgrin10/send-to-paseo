@@ -79,7 +79,7 @@ there, and the agent answers in your chat with the Paseo app, not in the origina
 
 If you had Slack set up here, updating deletes the Slack keys that the plugin kept, and the Send to Paseo screen says
 where to delete your old Slack app. Until you do, Slack still shows its "Send to Paseo" entry, which no longer works.
-Still on version 2? Its guide is [here](https://github.com/tomgrin10/send-to-paseo/blob/v2.10.1/README.md#send-a-slack-message-to-paseo).
+Still on version 2? Its guide is [here](https://github.com/tomgrin10/send-to-paseo/blob/v2.10.2/README.md#send-a-slack-message-to-paseo).
 
 ## Add another Paseo machine
 

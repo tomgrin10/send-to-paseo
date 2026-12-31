@@ -573,7 +573,8 @@ Every GitHub release, betas included, shows real notes in one shape across Tom's
   `fix: remember which Follow-up plugin id answered`. No PR numbers, no em dashes.
 - **Stable and rc** are curated: add `release-notes/<version>.md` (an rc uses its final version's file) before tagging. One
   summary sentence, then `### New`, `### Improved`, `### Fixed` with plain-words bullets for the person using the plugin,
-  grouped by what they get and merged across every beta since the last stable. Omit empty groups. The publish workflow
+  grouped by what they get and merged across every beta since the last stable. Omit empty groups. A release that takes something
+  away starts with `### Removed`: what is gone, and what to do instead. The publish workflow
   runs `node scripts/release-notes.mjs --check <tag>` first and fails a stable or rc tag that has no file, before anything
   is published.
 - Releases that already exist: edit the body with `gh release edit <tag> --notes-file <file>`. Never touch the tag, assets
