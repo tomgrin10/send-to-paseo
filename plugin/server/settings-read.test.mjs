@@ -58,7 +58,9 @@ test("the bridge waits for its settings instead of starting on the default port,
   quiet(t); const port = await freePort(), h = await home(saved(port)); let broken = true; failing(t, h.file, "EIO", () => broken);
   const plugin = start(), states = []; let arrived; const running = new Promise((done) => { arrived = done; }), failed = new Promise((done) => { plugin.observeBridgeState(() => { const state = plugin.bridgeState(); states.push(state); if (state === "failed") done(); if (state === "running") arrived(); }); });
   const stop = plugin.runBridge();
-  t.after(stop);
+  // The next try never keeps a process alive (it's unref'd), so the test has to.
+  const awake = setInterval(() => {}, 1_000);
+  t.after(async () => { clearInterval(awake); await stop(); });
   await failed;
   assert.ok(!states.includes("running"));
   broken = false;
